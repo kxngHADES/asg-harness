@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.10.0](https://github.com/kxngHADES/asg-harness/compare/v0.9.0...v0.10.0) (2026-12-07)
+
+
+### ⚠ BREAKING CHANGES
+
+* **desktop:** require phone pairing for the network bridge ([#56](https://github.com/kxngHADES/asg-harness/issues/56))
+
+### Bug Fixes
+
+* **desktop:** require phone pairing for the network bridge ([#56](https://github.com/kxngHADES/asg-harness/issues/56)) ([80a47e5](https://github.com/kxngHADES/asg-harness/commit/80a47e5a88d0cd311567bc1c5f87aefc1bca1f18))
+
 ## [0.9.0](https://github.com/kxngHADES/asg-harness/compare/v0.8.0...v0.9.0) (2026-11-26)
 
 
