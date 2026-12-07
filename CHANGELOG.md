@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/kxngHADES/asg-harness/compare/v0.10.0...v0.11.0) (2026-12-07)
+
+
+### Features
+
+* **desktop:** render Mermaid diagrams in chats ([#58](https://github.com/kxngHADES/asg-harness/issues/58)) ([15c30ad](https://github.com/kxngHADES/asg-harness/commit/15c30adda15341a7e382fdee58c0da049dda370a))
+
 ## [0.10.0](https://github.com/kxngHADES/asg-harness/compare/v0.9.0...v0.10.0) (2026-12-07)
 
 
