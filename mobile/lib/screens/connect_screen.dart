@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/asg_models.dart';
@@ -72,9 +75,23 @@ class _ConnectScreenState extends State<ConnectScreen> {
     });
     try {
       final info = await AsgClient.probeHost(rawInput);
+      var token = await HostStorage.loadToken(info.baseUrl);
+      if (token != null && !await _tokenWorks(info.baseUrl, token)) {
+        await HostStorage.clearToken(info.baseUrl);
+        token = null;
+      }
+      if (token == null) {
+        if (!mounted) return;
+        token = await _pair(info);
+        if (token == null) {
+          if (mounted) setState(() => _connecting = false);
+          return;
+        }
+        await HostStorage.saveToken(info.baseUrl, token);
+      }
       await HostStorage.saveHost(info.displayAddress);
       if (!mounted) return;
-      widget.onConnected(info);
+      widget.onConnected(info.withToken(token));
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -82,6 +99,115 @@ class _ConnectScreenState extends State<ConnectScreen> {
         _error = _friendlyError(e);
       });
     }
+  }
+
+  /// Whether a saved token is still accepted. Only a 401 counts as "no":
+  /// network trouble is reported by the workspace instead.
+  Future<bool> _tokenWorks(String baseUrl, String token) async {
+    final client = AsgClient(baseUrl: baseUrl, token: token);
+    try {
+      await client.call('GetModel');
+      return true;
+    } on UnpairedException {
+      return false;
+    } catch (_) {
+      return true;
+    } finally {
+      client.dispose();
+    }
+  }
+
+  /// Asks for the code shown in ASG Desktop and pairs this phone. Returns the
+  /// device token, or null if the user cancelled.
+  Future<String?> _pair(HostInfo info) async {
+    final codeCtrl = TextEditingController();
+    String? error;
+    bool busy = false;
+    final deviceName = Platform.isIOS
+        ? 'iPhone'
+        : Platform.isAndroid
+        ? 'Android phone'
+        : 'Phone';
+    // The controller is not disposed here: the dialog still uses it while it
+    // animates out, and it is garbage-collected with the dialog.
+    return showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          Future<void> submit() async {
+            final code = codeCtrl.text.trim();
+            if (code.length != 6 || busy) return;
+            setLocal(() {
+              busy = true;
+              error = null;
+            });
+            try {
+              final token = await AsgClient.pair(
+                info.baseUrl,
+                code,
+                deviceName,
+              );
+              if (ctx.mounted) Navigator.pop(ctx, token);
+            } catch (e) {
+              setLocal(() {
+                busy = false;
+                error = _friendlyError(e);
+              });
+            }
+          }
+
+          return AlertDialog(
+            title: Text('Pair with ${info.hostname}'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'On your computer, open ASG Desktop → Settings → Phone access, '
+                  'turn it on and choose "Pair a phone". Enter the 6-digit code it shows.',
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: codeCtrl,
+                  autofocus: true,
+                  enabled: !busy,
+                  keyboardType: TextInputType.number,
+                  maxLength: 6,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 24,
+                    letterSpacing: 8,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                  decoration: InputDecoration(
+                    hintText: '000000',
+                    counterText: '',
+                    errorText: error,
+                    errorMaxLines: 3,
+                  ),
+                  onChanged: (_) => setLocal(() {}),
+                  onSubmitted: (_) => submit(),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: busy ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: busy || codeCtrl.text.trim().length != 6
+                    ? null
+                    : submit,
+                child: Text(busy ? 'Pairing…' : 'Pair'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 
   String _friendlyError(Object e) {
@@ -432,7 +558,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
                   const SizedBox(height: 24),
                   Text(
-                    'ASG Desktop listens on port ${AsgClient.defaultPort} automatically while open. Chats sync live in both directions.',
+                    'Turn on Phone access in ASG Desktop settings, then pair this phone with the code it shows. Chats sync live in both directions.',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 12, color: c.muted, height: 1.45),
                   ),

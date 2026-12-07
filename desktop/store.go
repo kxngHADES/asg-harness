@@ -40,6 +40,8 @@ type Settings struct {
 	SkipUpdateCheck bool `json:"skip_update_check,omitempty"`
 	// SkippedVersion is a release the user chose not to be reminded about.
 	SkippedVersion string `json:"skipped_version,omitempty"`
+	// MobileAccess turns on the network bridge for paired phones. Off by default.
+	MobileAccess bool `json:"mobile_access,omitempty"`
 }
 
 func settingsPath() string { return filepath.Join(config.Dir(), "desktop.json") }

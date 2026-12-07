@@ -6,9 +6,13 @@ class HostInfo {
     required this.provider,
     required this.model,
     required this.addresses,
+    this.token = '',
   });
 
   final String baseUrl;
+
+  /// Device token issued when this phone was paired with the computer.
+  final String token;
   final String hostname;
   final String version;
   final String provider;
@@ -27,6 +31,16 @@ class HostInfo {
     if (model.isEmpty) return provider;
     return '$provider · $model';
   }
+
+  HostInfo withToken(String token) => HostInfo(
+        baseUrl: baseUrl,
+        hostname: hostname,
+        version: version,
+        provider: provider,
+        model: model,
+        addresses: addresses,
+        token: token,
+      );
 
   factory HostInfo.fromJson(String baseUrl, Map<String, dynamic> j) {
     return HostInfo(

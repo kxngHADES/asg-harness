@@ -5,6 +5,25 @@ class HostStorage {
   static const _keyLastHost = 'asg.last_host';
   static const _keyRecentHosts = 'asg.recent_hosts';
   static const _keyThemeMode = 'asg.theme_mode';
+  static const _keyTokenPrefix = 'asg.token.';
+
+  /// Device token for a paired computer, keyed by its base URL. Kept in the
+  /// app's private preferences.
+  static Future<String?> loadToken(String baseUrl) async {
+    final prefs = await SharedPreferences.getInstance();
+    final v = prefs.getString('$_keyTokenPrefix$baseUrl');
+    return (v == null || v.isEmpty) ? null : v;
+  }
+
+  static Future<void> saveToken(String baseUrl, String token) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('$_keyTokenPrefix$baseUrl', token);
+  }
+
+  static Future<void> clearToken(String baseUrl) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('$_keyTokenPrefix$baseUrl');
+  }
 
   static Future<ThemeMode> loadThemeMode() async {
     final prefs = await SharedPreferences.getInstance();

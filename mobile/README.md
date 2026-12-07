@@ -4,9 +4,18 @@ Flutter mobile client for ASG (Android & iOS). Connects to **ASG Desktop** runni
 
 ## Connecting to your computer
 
-1. Open **ASG Desktop** on your computer — it automatically starts its local network bridge on port `7789` (override with `ASG_MOBILE_ADDR`, or set `ASG_MOBILE_ADDR=off` to disable).
+1. In **ASG Desktop**, open **Settings → Phone access** and turn on **Allow paired phones to connect**. It is off by default; while it is off nothing on your network can reach ASG. The bridge listens on port `7789` (change it with `ASG_MOBILE_ADDR`, e.g. `0.0.0.0:7790`; `ASG_MOBILE_ADDR=off` keeps it off even if the setting is on).
 2. Make sure your phone and computer are on the same Wi-Fi network.
 3. Open **ASG Mobile** — it scans your network automatically and also lets you type your computer's IP address (e.g. `192.168.1.42` or `192.168.1.42:7789`).
+4. The first time, the phone asks for a pairing code. On the computer choose **Pair a phone** and type the 6-digit code it shows. A code works once, for two minutes, and is cancelled after five wrong tries.
+
+### Security
+
+- Every API call and the event stream need the device token the phone got when it paired (`Authorization: Bearer …`). The computer stores only a SHA-256 hash of each token, in `mobile-devices.json` in the ASG config folder.
+- **Unpair** a phone in **Settings → Phone access** to revoke its token at once; its open connection is dropped.
+- Requests from web browsers (anything with an `Origin` or `Sec-Fetch-*` header) are refused, and no CORS headers are sent, so a web page can't drive ASG on `localhost` or your LAN.
+- A phone can approve a tool for its session only. "Always allow everywhere" must be chosen on the computer. Settings, config, quitting and phone-access controls are never reachable over the network.
+- Traffic is plain HTTP on your local network. Use it on networks you trust.
 
 ## In-app updates (Android, no Play Store)
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -21,10 +22,16 @@ const (
 	discoverProbe      = "ASG_DISCOVER"
 )
 
-// networkBridge exposes the live desktop App to mobile clients on the local
-// network so chats, streaming turns, approvals, and sessions stay in sync.
+// maxCallBody caps a POST /api/call body (images sent from the phone included).
+const maxCallBody = 64 << 20
+
+// networkBridge exposes the live desktop App to paired mobile clients on the
+// local network so chats, streaming turns, approvals, and sessions stay in
+// sync. It is off until the user turns on phone access, and every API call and
+// the event stream need a device token issued by pairing (pairing.go).
 type networkBridge struct {
 	app  *App
+	auth *mobileAuth
 	addr string
 	port int
 
@@ -32,11 +39,18 @@ type networkBridge struct {
 	udp *net.UDPConn
 
 	mu      sync.Mutex
-	clients map[chan []byte]struct{}
+	clients map[*sseClient]struct{}
 }
 
-// allowedRemoteMethods restricts which exported App methods a network client
-// may invoke via POST /api/call/{name}. Native OS dialogs and QuitApp stay local.
+type sseClient struct {
+	ch     chan []byte
+	device string
+	kick   chan struct{} // closed when the device is unpaired
+}
+
+// allowedRemoteMethods restricts which exported App methods a paired network
+// client may invoke via POST /api/call/{name}. Native OS dialogs, QuitApp,
+// settings, config and the phone-access / pairing controls stay local.
 var allowedRemoteMethods = map[string]bool{
 	"Bootstrap":            true,
 	"ListSessions":         true,
@@ -76,16 +90,22 @@ type networkInfo struct {
 	Provider  string   `json:"provider"`
 	Model     string   `json:"model"`
 	Addresses []string `json:"addresses"`
+	// Pairing tells clients the API needs a device token from /api/pair.
+	Pairing bool `json:"pairing"`
 }
 
-func newNetworkBridge(app *App, addr string) *networkBridge {
+func newNetworkBridge(app *App, auth *mobileAuth, addr string) *networkBridge {
 	if addr == "" {
 		addr = fmt.Sprintf(":%d", DefaultNetworkPort)
 	}
+	if auth == nil {
+		auth = newMobileAuth("")
+	}
 	return &networkBridge{
 		app:     app,
+		auth:    auth,
 		addr:    addr,
-		clients: map[chan []byte]struct{}{},
+		clients: map[*sseClient]struct{}{},
 	}
 }
 
@@ -100,6 +120,7 @@ func (n *networkBridge) start() error {
 	n.srv = &http.Server{
 		Handler:           n.routes(),
 		ReadHeaderTimeout: 10 * time.Second,
+		MaxHeaderBytes:    16 << 10,
 	}
 	go func() {
 		_ = n.srv.Serve(ln)
@@ -112,10 +133,19 @@ func (n *networkBridge) stop() {
 	if n.udp != nil {
 		_ = n.udp.Close()
 	}
+	// End open event streams first: Shutdown does not cancel them.
+	n.mu.Lock()
+	for c := range n.clients {
+		close(c.kick)
+		delete(n.clients, c)
+	}
+	n.mu.Unlock()
 	if n.srv != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		_ = n.srv.Shutdown(ctx)
+		if err := n.srv.Shutdown(ctx); err != nil {
+			_ = n.srv.Close()
+		}
 	}
 }
 
@@ -152,10 +182,22 @@ func (n *networkBridge) broadcast(name string, data any) {
 		return
 	}
 	n.mu.Lock()
-	for ch := range n.clients {
+	for c := range n.clients {
 		select {
-		case ch <- b:
+		case c.ch <- b:
 		default:
+		}
+	}
+	n.mu.Unlock()
+}
+
+// disconnect drops the live event streams of an unpaired device.
+func (n *networkBridge) disconnect(device string) {
+	n.mu.Lock()
+	for c := range n.clients {
+		if c.device == device {
+			close(c.kick)
+			delete(n.clients, c)
 		}
 	}
 	n.mu.Unlock()
@@ -173,6 +215,7 @@ func (n *networkBridge) info() networkInfo {
 		Provider:  mi.Provider,
 		Model:     mi.Model,
 		Addresses: localIPv4s(n.port),
+		Pairing:   true,
 	}
 }
 
@@ -182,9 +225,70 @@ func (n *networkBridge) routes() http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(n.info())
 	})
-	mux.HandleFunc("GET /api/events", n.handleEvents)
-	mux.HandleFunc("POST /api/call/{name}", n.handleCall)
-	return withCORS(mux)
+	mux.HandleFunc("POST /api/pair", n.handlePair)
+	mux.HandleFunc("GET /api/events", n.requireDevice(n.handleEvents))
+	mux.HandleFunc("POST /api/call/{name}", n.requireDevice(n.handleCall))
+	return rejectBrowsers(mux)
+}
+
+type deviceKey struct{}
+
+// requireDevice lets a request through only with a valid paired-device token
+// in "Authorization: Bearer <token>".
+func (n *networkBridge) requireDevice(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token, ok := bearerToken(r)
+		var device string
+		if ok {
+			device, ok = n.auth.check(token)
+		}
+		if !ok {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="asg-desktop"`)
+			http.Error(w, "this device is not paired with ASG Desktop", http.StatusUnauthorized)
+			return
+		}
+		next(w, r.WithContext(context.WithValue(r.Context(), deviceKey{}, device)))
+	}
+}
+
+func bearerToken(r *http.Request) (string, bool) {
+	h := r.Header.Get("Authorization")
+	const prefix = "Bearer "
+	if len(h) <= len(prefix) || !strings.EqualFold(h[:len(prefix)], prefix) {
+		return "", false
+	}
+	return strings.TrimSpace(h[len(prefix):]), true
+}
+
+type pairRequest struct {
+	Code string `json:"code"`
+	Name string `json:"name"`
+}
+
+type pairResponse struct {
+	Token  string       `json:"token"`
+	Device MobileDevice `json:"device"`
+}
+
+func (n *networkBridge) handlePair(w http.ResponseWriter, r *http.Request) {
+	var req pairRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+		http.Error(w, "bad pairing request", http.StatusBadRequest)
+		return
+	}
+	token, dev, err := n.auth.pair(req.Code, req.Name)
+	if err != nil {
+		status := http.StatusForbidden
+		if errors.Is(err, errNoPairing) {
+			status = http.StatusConflict
+		}
+		http.Error(w, err.Error(), status)
+		return
+	}
+	n.app.emitLocal("asg:mobile", n.app.MobileStatus())
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(pairResponse{Token: token, Device: dev})
 }
 
 func (n *networkBridge) handleEvents(w http.ResponseWriter, r *http.Request) {
@@ -198,13 +302,14 @@ func (n *networkBridge) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 
-	ch := make(chan []byte, 256)
+	device, _ := r.Context().Value(deviceKey{}).(string)
+	c := &sseClient{ch: make(chan []byte, 256), device: device, kick: make(chan struct{})}
 	n.mu.Lock()
-	n.clients[ch] = struct{}{}
+	n.clients[c] = struct{}{}
 	n.mu.Unlock()
 	defer func() {
 		n.mu.Lock()
-		delete(n.clients, ch)
+		delete(n.clients, c)
 		n.mu.Unlock()
 	}()
 
@@ -217,10 +322,12 @@ func (n *networkBridge) handleEvents(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-c.kick:
+			return
 		case <-ping.C:
 			_, _ = fmt.Fprint(w, ": ping\n\n")
 			flusher.Flush()
-		case b := <-ch:
+		case b := <-c.ch:
 			_, _ = fmt.Fprintf(w, "data: %s\n\n", b)
 			flusher.Flush()
 		}
@@ -233,7 +340,16 @@ func (n *networkBridge) handleCall(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("method %q is not available over the network", name), http.StatusForbidden)
 		return
 	}
-	out, err := invokeRemote(n.app, name, r)
+	var raw []json.RawMessage
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCallBody)).Decode(&raw); err != nil && !errors.Is(err, io.EOF) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := checkRemoteArgs(name, raw); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	out, err := invokeRemote(n.app, name, raw)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -242,29 +358,41 @@ func (n *networkBridge) handleCall(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(out)
 }
 
-func withCORS(next http.Handler) http.Handler {
+// checkRemoteArgs holds back what a phone may not decide on its own. A
+// permission gate answered from the network covers this session at most:
+// "always allow everywhere" has to be chosen at the computer.
+func checkRemoteArgs(name string, raw []json.RawMessage) error {
+	if name == "Approve" && len(raw) == 3 {
+		var decision string
+		if err := json.Unmarshal(raw[2], &decision); err == nil && decision == "always_global" {
+			return errors.New("allowing a tool everywhere can only be chosen on the computer")
+		}
+	}
+	return nil
+}
+
+// rejectBrowsers refuses anything a web page could send. The phone app is a
+// native HTTP client and sends neither Origin nor Sec-Fetch-* headers;
+// browsers add them to cross-site requests, so a page on the internet (or a
+// DNS-rebinding page) cannot drive the bridge. No CORS headers are ever sent.
+func rejectBrowsers(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		if r.Header.Get("Origin") != "" || r.Header.Get("Sec-Fetch-Site") != "" || r.Header.Get("Sec-Fetch-Mode") != "" {
+			http.Error(w, "browser requests are not accepted", http.StatusForbidden)
+			return
+		}
 		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusNoContent)
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
 }
 
-func invokeRemote(app *App, name string, r *http.Request) ([]byte, error) {
+func invokeRemote(app *App, name string, raw []json.RawMessage) ([]byte, error) {
 	m := reflect.ValueOf(app).MethodByName(name)
 	if !m.IsValid() {
 		return nil, fmt.Errorf("no method %s", name)
-	}
-	var raw []json.RawMessage
-	if r.Body != nil {
-		if err := json.NewDecoder(r.Body).Decode(&raw); err != nil && err.Error() != "EOF" {
-			return nil, err
-		}
 	}
 	t := m.Type()
 	if len(raw) != t.NumIn() {
