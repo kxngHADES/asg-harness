@@ -69,6 +69,10 @@ func (r *codeRenderer) render(w util.BufWriter, source []byte, node ast.Node, en
 	if fc, ok := node.(*ast.FencedCodeBlock); ok {
 		lang = string(fc.Language(source))
 	}
+	if strings.EqualFold(lang, "mermaid") {
+		w.WriteString(`<div class="mermaid-card"><div class="mermaid-tools"><button type="button" data-diagram-source>Source</button><button type="button" data-diagram-copy>Copy</button><button type="button" data-diagram-svg>SVG</button><button type="button" data-diagram-png>PNG</button></div><div class="mermaid-view"><pre class="mermaid-source">` + html.EscapeString(code.String()) + `</pre></div></div>`)
+		return ast.WalkSkipChildren, nil
+	}
 	w.WriteString(highlight(code.String(), lang))
 	return ast.WalkSkipChildren, nil
 }

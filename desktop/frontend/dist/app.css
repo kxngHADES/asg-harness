@@ -369,6 +369,13 @@ kbd { font: 500 11px/1 var(--font); color: var(--faint); padding: 3px 5px; borde
 .md img { max-width: 100%; border-radius: 8px; }
 .md input[type=checkbox] { accent-color: var(--brand); margin-right: 6px; }
 .md a { cursor: pointer; }
+.mermaid-card { margin: 14px 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--bg-2); }
+.mermaid-tools { display: flex; justify-content: flex-end; gap: 6px; padding: 7px; border-bottom: 1px solid var(--line); }
+.mermaid-tools button { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text-2); padding: 4px 9px; cursor: pointer; }
+.mermaid-view { overflow: auto; padding: 16px; text-align: center; }
+.mermaid-source { display: none; text-align: left; white-space: pre-wrap; }
+.mermaid-source:not([hidden]) { display: block; }
+.diagram-error { color: var(--danger, #d44); }
 .codeblock { margin: 0 0 14px; border-radius: var(--r); background: var(--code-bg); border: 1px solid var(--line); overflow: hidden; }
 .codeblock-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 6px 14px; font-size: 11.5px; color: var(--muted); border-bottom: 1px solid var(--line); font-family: var(--mono); }
 .codeblock-head .copy { font: 600 11.5px var(--font); color: var(--muted); padding: 3px 8px; border-radius: 6px; }
