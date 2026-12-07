@@ -56,8 +56,8 @@ type App struct {
 
 	// Hooks replace the Wails runtime when the UI is served for development
 	// (devserve.go): events go to the browser and folder picks come from it.
-	emitHook  func(name string, data any)
-	pickHook  func(title string) (string, error)
+	emitHook func(name string, data any)
+	pickHook func(title string) (string, error)
 
 	// Phone access (network.go, pairing.go). Off until the user turns it on.
 	netMu     sync.Mutex
