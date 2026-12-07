@@ -56,9 +56,14 @@ type App struct {
 
 	// Hooks replace the Wails runtime when the UI is served for development
 	// (devserve.go): events go to the browser and folder picks come from it.
-	emitHook  func(name string, data any)
-	pickHook  func(title string) (string, error)
+	emitHook func(name string, data any)
+	pickHook func(title string) (string, error)
+
+	// Phone access (network.go, pairing.go). Off until the user turns it on.
+	netMu     sync.Mutex
 	netBridge *networkBridge
+	netErr    string
+	mobile    *mobileAuth
 }
 
 // liveSession is a session loaded into memory.
@@ -74,7 +79,7 @@ type liveSession struct {
 
 func NewApp(core *agent.App) *App {
 	s := loadSettings()
-	return &App{core: core, settings: s, store: &Store{dir: s.DataDir}, live: map[string]*liveSession{}}
+	return &App{core: core, settings: s, store: &Store{dir: s.DataDir}, live: map[string]*liveSession{}, mobile: newMobileAuth(mobileDevicesPath())}
 }
 
 func (a *App) startup(ctx context.Context) {
@@ -91,10 +96,7 @@ func (a *App) startup(ctx context.Context) {
 	a.startUpdateChecks()
 	// New install or just updated: make sure tools have uv + Python 3.12.
 	go a.bootstrapRuntime()
-	if addr := os.Getenv("ASG_MOBILE_ADDR"); addr != "off" {
-		a.netBridge = newNetworkBridge(a, addr)
-		_ = a.netBridge.start()
-	}
+	a.startMobileIfEnabled()
 	if ctx != nil { // nil when served for development (devserve.go)
 		a.startTray()
 	}
@@ -142,9 +144,7 @@ func (a *App) shutdown(context.Context) {
 	if a.stopUpd != nil {
 		close(a.stopUpd)
 	}
-	if a.netBridge != nil {
-		a.netBridge.stop()
-	}
+	a.stopNetwork()
 	if a.stopComputer != nil {
 		a.stopComputer()
 	}
@@ -152,9 +152,17 @@ func (a *App) shutdown(context.Context) {
 }
 
 func (a *App) emit(name string, data any) {
-	if a.netBridge != nil {
-		a.netBridge.broadcast(name, data)
+	a.netMu.Lock()
+	nb := a.netBridge
+	a.netMu.Unlock()
+	if nb != nil {
+		nb.broadcast(name, data)
 	}
+	a.emitLocal(name, data)
+}
+
+// emitLocal sends an event to the desktop window only, never to phones.
+func (a *App) emitLocal(name string, data any) {
 	if a.emitHook != nil {
 		a.emitHook(name, data)
 		return

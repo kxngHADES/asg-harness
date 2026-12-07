@@ -4,11 +4,30 @@ import 'dart:io';
 
 import '../models/asg_models.dart';
 
-enum ConnectionStateStatus { connecting, connected, reconnecting, disconnected }
+enum ConnectionStateStatus {
+  connecting,
+  connected,
+  reconnecting,
+  disconnected,
+
+  /// The computer no longer accepts this phone's token (it was unpaired).
+  unpaired,
+}
+
+/// Thrown when the computer rejects this phone's device token (HTTP 401).
+class UnpairedException implements Exception {
+  const UnpairedException([
+    this.message = 'This phone is not paired with that computer',
+  ]);
+  final String message;
+  @override
+  String toString() => message;
+}
 
 /// HTTP JSON + SSE + UDP discovery client for ASG Desktop's network bridge.
 class AsgClient {
-  AsgClient({required this.baseUrl}) : _http = HttpClient() {
+  AsgClient({required this.baseUrl, required this.token})
+    : _http = HttpClient() {
     _http.connectionTimeout = const Duration(seconds: 6);
   }
 
@@ -16,7 +35,50 @@ class AsgClient {
   static const String _discoverProbe = 'ASG_DISCOVER';
 
   final String baseUrl;
+
+  /// Device token from [pair]; sent as a bearer token on every request.
+  final String token;
   final HttpClient _http;
+
+  void _auth(HttpClientRequest req) {
+    req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+  }
+
+  /// Trades the one-time code shown in ASG Desktop (Settings → Phone access)
+  /// for this phone's device token.
+  static Future<String> pair(
+    String baseUrl,
+    String code,
+    String deviceName, {
+    Duration timeout = const Duration(seconds: 8),
+  }) async {
+    final client = HttpClient()..connectionTimeout = timeout;
+    try {
+      final req = await client
+          .postUrl(Uri.parse('$baseUrl/api/pair'))
+          .timeout(timeout);
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode({'code': code.trim(), 'name': deviceName}));
+      final resp = await req.close().timeout(timeout);
+      final body = await resp.transform(utf8.decoder).join().timeout(timeout);
+      if (resp.statusCode == 404) {
+        throw const HttpException(
+          'Update ASG Desktop on your computer: this version cannot pair phones.',
+        );
+      }
+      if (resp.statusCode != 200) {
+        throw HttpException(
+          body.trim().isNotEmpty ? body.trim() : 'HTTP ${resp.statusCode}',
+        );
+      }
+      final map = jsonDecode(body) as Map<String, dynamic>;
+      final token = map['token'] as String? ?? '';
+      if (token.isEmpty) throw const HttpException('Pairing failed');
+      return token;
+    } finally {
+      client.close(force: true);
+    }
+  }
 
   final _eventController = StreamController<AsgEvent>.broadcast();
   final _statusController = StreamController<ConnectionStateStatus>.broadcast();
@@ -153,7 +215,14 @@ class AsgClient {
       try {
         final req = await client.getUrl(Uri.parse('$baseUrl/api/events'));
         req.headers.set(HttpHeaders.acceptHeader, 'text/event-stream');
+        _auth(req);
         final resp = await req.close();
+        if (resp.statusCode == 401) {
+          await resp.drain<void>();
+          client.close(force: true);
+          _setStatus(ConnectionStateStatus.unpaired);
+          return;
+        }
         if (resp.statusCode != 200) {
           throw HttpException('SSE HTTP ${resp.statusCode}');
         }
@@ -193,9 +262,11 @@ class AsgClient {
   Future<dynamic> call(String method, [List<dynamic> args = const []]) async {
     final req = await _http.postUrl(Uri.parse('$baseUrl/api/call/$method'));
     req.headers.contentType = ContentType.json;
+    _auth(req);
     req.write(jsonEncode(args));
     final resp = await req.close();
     final body = await resp.transform(utf8.decoder).join();
+    if (resp.statusCode == 401) throw const UnpairedException();
     if (resp.statusCode != 200) {
       throw HttpException(
         body.trim().isNotEmpty ? body.trim() : 'HTTP ${resp.statusCode}',

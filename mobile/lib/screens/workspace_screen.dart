@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/asg_models.dart';
 import '../services/asg_client.dart';
+import '../services/host_storage.dart';
 import '../theme/asg_theme.dart';
 import '../widgets/markdown_view.dart';
 import '../widgets/model_picker_sheet.dart';
@@ -74,11 +75,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   @override
   void initState() {
     super.initState();
-    _client = AsgClient(baseUrl: widget.host.baseUrl);
+    _client = AsgClient(baseUrl: widget.host.baseUrl, token: widget.host.token);
     _evSub = _client.events.listen(_onEvent);
     _statusSub = _client.statusStream.listen((s) {
       if (!mounted) return;
       setState(() => _connStatus = s);
+      if (s == ConnectionStateStatus.unpaired) {
+        // The computer unpaired this phone: forget the token and go back to
+        // the connect screen, which asks for a new pairing code.
+        HostStorage.clearToken(widget.host.baseUrl)
+            .whenComplete(widget.onDisconnect);
+        return;
+      }
       if (s == ConnectionStateStatus.connected) {
         _refreshSessions();
       }

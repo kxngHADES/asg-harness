@@ -103,6 +103,10 @@ window.addEventListener("DOMContentLoaded", async () => {
   rt().EventsOn("asg:schedules", () => { if (S.view.name === "schedules") renderView(); });
   rt().EventsOn("asg:model", (m) => { S.model = m; $$(".chip.model .ellip").forEach((el) => (el.textContent = modelLabel())); });
   rt().EventsOn("asg:computer", renderComputerBanner);
+  rt().EventsOn("asg:mobile", (m) => {
+    if (S.pairing && m.devices.length) { S.pairing = null; toast(`Paired ${m.devices[m.devices.length - 1].name}`); }
+    if (S.view.name === "settings" && S.setTab === "phone") renderSetBody();
+  });
   rt().EventsOn("asg:runtime", (e) => { toast(e.text, e.state === "error" ? "err" : ""); if (e.state !== "working") renderRuntimeStatus(); });
   rt().EventsOn("asg:toast", (t) => toast(t.text, "", t.session ? { label: "Open", fn: () => openSession(t.session) } : null));
   // Tray menu: open a view (and maybe run an update check).
@@ -1394,7 +1398,7 @@ async function chooseModel(provider) {
 
 // ---------- settings ----------
 function viewSettings(el) {
-  const tabs = [["storage", "drive", "Storage & sandbox"], ["appearance", "sun", "Appearance"], ["updates", "refresh", "Updates"], ["about", "info", "About"]];
+  const tabs = [["storage", "drive", "Storage & sandbox"], ["appearance", "sun", "Appearance"], ["phone", "phone", "Phone access"], ["updates", "refresh", "Updates"], ["about", "info", "About"]];
   el.innerHTML = `<div class="scroll"><div class="page">
     <div class="page-head"><div><h1>Settings</h1><p>Where things live and how the app looks.</p></div></div>
     <div class="split"><nav class="subnav">${tabs.map(([k, ic, l]) => `<button class="${S.setTab === k ? "on" : ""}" data-settab="${k}">${icon(ic)}${l}</button>`).join("")}</nav><div id="set-body"></div></div>
@@ -1421,6 +1425,7 @@ async function renderSetBody() {
     return;
   }
   if (S.setTab === "updates") { box.innerHTML = updatesHTML(); return; }
+  if (S.setTab === "phone") { box.innerHTML = phoneHTML(await api().MobileStatus()); return; }
   if (S.setTab === "about") {
     box.innerHTML = `<div class="section"><h3>ASG desktop <span class="pill" style="font:500 11.5px var(--mono);vertical-align:middle">${esc(S.boot.version || "dev")}</span></h3><p>The same agent as the <code>asg</code> terminal app, with sessions, projects, artifacts and schedules.</p>
       <div class="setting"><div class="t"><b>Shared config</b><span class="selectable" style="font-family:var(--mono)">${esc((await api().Storage()).config)}</span></div></div>
@@ -1445,6 +1450,43 @@ async function renderSetBody() {
   <div class="section"><h3>Sandbox</h3><p>Chats that aren't tied to a folder get their own sandbox: a private folder inside the data folder above. Shell commands, files and downloads land there, never in your real projects. Coding sessions and projects with a folder work in that folder instead, and anything that changes files or runs commands asks first.</p>
     <div class="setting"><div class="t"><b>Sandbox folders</b><span class="selectable" style="font-family:var(--mono)">${esc(st.data_dir)}${S.boot.os === "windows" ? "\\" : "/"}sandbox</span></div><button class="btn sm" data-reveal-dir="${esc(st.data_dir + (S.boot.os === "windows" ? "\\" : "/") + "sandbox")}">${icon("folderOpen")}Open</button></div>
   </div>`;
+}
+
+// ---------- phone access ----------
+// Off by default. A phone pairs by typing a one-time code shown here, and gets
+// its own token; nothing else on the network can use the bridge.
+function phoneHTML(m) {
+  const p = S.pairing && new Date(S.pairing.expires) > new Date() ? S.pairing : null;
+  const when = (iso) => (iso && !iso.startsWith("0001") ? new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "never");
+  let body = "";
+  if (m.disabled) {
+    body = `<div class="warnbox">${icon("alert", "sm")}<span>Phone access is turned off by the <code>ASG_MOBILE_ADDR=off</code> environment variable.</span></div>`;
+  } else if (m.enabled) {
+    body = `${m.error ? `<div class="warnbox">${icon("alert", "sm")}<span>${esc(m.error)}</span></div>` : ""}
+    ${m.running ? `<div class="setting"><div class="t"><b>This computer's address</b><span class="selectable" style="font-family:var(--mono)">${m.addresses.length ? m.addresses.map(esc).join(" · ") : `port ${m.port}`}</span></div></div>` : ""}
+    <div class="setting"><div class="t"><b>Pair a phone</b><span>Open ASG Mobile, pick this computer, then type the code shown here. Each code works once and only for two minutes.</span></div>${p ? `<button class="btn ghost" data-act="pair-cancel">Cancel</button>` : `<button class="btn primary" data-act="pair-start" ${m.running ? "" : "disabled"}>${icon("phone")}Pair a phone</button>`}</div>
+    ${p ? `<div class="update-card avail" style="align-items:center"><div class="t"><b style="font:600 30px var(--mono);letter-spacing:.3em" class="selectable">${esc(p.code)}</b><span id="pair-left">Expires in ${Math.max(0, Math.round((new Date(p.expires) - new Date()) / 1000))}s</span></div></div>` : ""}
+    <h3 style="margin-top:18px">Paired phones</h3>
+    ${m.devices.length ? `<div class="list-box">${m.devices.map((d) => `<div class="li" style="align-items:center">${icon("phone")}<div class="t"><b style="font-family:var(--font)">${esc(d.name)}</b><span>Paired ${esc(when(d.added))} · last used ${esc(when(d.last_seen))}</span></div><button class="btn sm ghost" data-unpair="${esc(d.id)}">Unpair</button></div>`).join("")}</div>` : `<p>No phones yet.</p>`}`;
+  }
+  return `<div class="section"><h3>Phone access</h3><p>Let ASG Mobile on your phone use this computer over your Wi-Fi: chats, replies and permission prompts stay in sync. Only phones you pair can connect, and a phone can approve a tool for its session only — "always allow everywhere" has to be chosen here.</p>
+    <div class="setting"><div class="t"><b>Allow paired phones to connect</b><span>${m.enabled ? (m.running ? "Listening on your local network." : "Not listening.") : "Off. Nothing on your network can reach ASG."}</span></div><button class="switch ${m.enabled ? "on" : ""}" data-act="toggle-mobile" title="${m.enabled ? "On" : "Off"}" ${m.disabled ? "disabled" : ""}></button></div>
+    ${body}</div>`;
+}
+
+let pairTimer = null;
+function tickPairing() {
+  clearInterval(pairTimer);
+  pairTimer = setInterval(() => {
+    const el = $("#pair-left");
+    const left = S.pairing ? Math.round((new Date(S.pairing.expires) - new Date()) / 1000) : 0;
+    if (!el || left <= 0) {
+      clearInterval(pairTimer);
+      if (S.pairing && left <= 0) { S.pairing = null; if (S.view.name === "settings" && S.setTab === "phone") renderSetBody(); }
+      return;
+    }
+    el.textContent = `Expires in ${left}s`;
+  }, 1000);
 }
 
 // ---------- updates ----------
@@ -1743,6 +1785,7 @@ async function onGlobalClick(e) {
   if ((el = q("[data-schedrun]"))) { const sid = await call("RunScheduleNow", el.dataset.schedrun); toast("Started", "", { label: "Watch", fn: () => openSession(sid) }); return; }
   if ((el = q("[data-schededit]"))) return scheduleForm(S.schedules.find((x) => x.id === el.dataset.schededit));
   if ((el = q("[data-custtab]"))) { S.custTab = el.dataset.custtab; $$("[data-custtab]").forEach((b) => b.classList.toggle("on", b === el)); return renderCustBody(); }
+  if ((el = q("[data-unpair]"))) { await call("RevokeMobileDevice", el.dataset.unpair); return renderSetBody(); }
   if ((el = q("[data-settab]"))) { S.setTab = el.dataset.settab; $$("[data-settab]").forEach((b) => b.classList.toggle("on", b === el)); return renderSetBody(); }
   if ((el = q("[data-theme-set]"))) { const th = el.dataset.themeSet; await call("SetTheme", th); S.boot.settings.theme = th; applyTheme(th); return renderSetBody(); }
   if ((el = q("[data-activate]"))) { const cfg = collectProviders(); cfg.active_provider = el.dataset.activate; S.cfg = await call("SaveConfig", cfg); S.model = await api().GetModel(); return renderCustBody(); }
@@ -1884,6 +1927,9 @@ async function onGlobalClick(e) {
     case "open-release": return api().OpenURL(S.update.info?.url || "https://github.com/kxngHADES/asg-harness/releases/latest");
     case "skip-update": await call("SkipUpdate", S.update.info.latest); S.update.info.skipped = true; S.boot.settings.skipped_version = S.update.info.latest; toast(`You won't be reminded about ${S.update.info.latest}`); return renderSetBody();
     case "toggle-autoupdate": { const on = !!S.boot.settings.skip_update_check; await call("SetUpdatePrefs", on); S.boot.settings.skip_update_check = !on; return renderSetBody(); }
+    case "toggle-mobile": { const st = await api().MobileStatus(); S.pairing = null; try { await call("SetMobileAccess", !st.enabled); } catch {} return renderSetBody(); }
+    case "pair-start": { S.pairing = await call("StartMobilePairing"); await renderSetBody(); return tickPairing(); }
+    case "pair-cancel": { S.pairing = null; await api().CancelMobilePairing(); return renderSetBody(); }
     case "toggle-tray": { const quit = !S.boot.settings.quit_on_close; await call("SetQuitOnClose", quit); S.boot.settings.quit_on_close = quit; return renderSetBody(); }
     case "quit-app": return api().QuitApp();
     case "memory-dir": { const prev = (await api().Memory()).dir; const m = await call("ChangeMemoryDir"); if (m.dir !== prev) toast(`Memory now in ${m.dir}`); return renderSetBody(); }
