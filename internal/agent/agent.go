@@ -4,6 +4,8 @@ package agent
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kxngHADES/asg-harness/internal/artifacts"
 	"github.com/kxngHADES/asg-harness/internal/audio"
 	"github.com/kxngHADES/asg-harness/internal/config"
 	"github.com/kxngHADES/asg-harness/internal/llm"
@@ -32,7 +35,8 @@ type App struct {
 	// Perms remembers "always allow" answers across sessions.
 	Perms *perms.Store
 	// Memory holds notes the agent saves for future sessions.
-	Memory *memory.Manager
+	Memory    *memory.Manager
+	Artifacts *artifacts.Store
 	// Yolo auto-approves tool calls for this process only (the -yolo flag).
 	Yolo bool
 
@@ -42,12 +46,13 @@ type App struct {
 
 func NewApp(cfg *config.Store) *App {
 	a := &App{
-		Config:  cfg,
-		Tools:   tools.Builtins(),
-		Skills:  skills.NewManager(config.Dir()),
-		Speaker: &audio.Speaker{},
-		Perms:   perms.Load(config.Dir()),
-		Memory:  NewMemory(cfg.Get()),
+		Config:    cfg,
+		Tools:     tools.Builtins(),
+		Skills:    skills.NewManager(config.Dir()),
+		Speaker:   &audio.Speaker{},
+		Perms:     perms.Load(config.Dir()),
+		Memory:    NewMemory(cfg.Get()),
+		Artifacts: artifacts.NewStore(),
 	}
 	for _, t := range bundled.Bundled() {
 		a.Tools.Add(t)
@@ -141,12 +146,14 @@ type Events interface {
 }
 
 type Session struct {
-	app     *App
-	mu      sync.Mutex
-	History []llm.Message
-	allowed map[string]bool
-	Usage   llm.Usage
-	noTools bool // set when the model rejects tool definitions
+	app            *App
+	mu             sync.Mutex
+	History        []llm.Message
+	allowed        map[string]bool
+	Usage          llm.Usage
+	noTools        bool // set when the model rejects tool definitions
+	conversationID string
+	turn           int
 
 	// Mode decides which tools the model gets and how it is instructed.
 	Mode Mode
@@ -180,7 +187,9 @@ func (a *App) NewSession() *Session {
 	if t.Flavor == "" {
 		t.Flavor = t.FlavorSpec().Name
 	}
-	return &Session{app: a, allowed: map[string]bool{}, Track: t}
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return &Session{app: a, allowed: map[string]bool{}, Track: t, conversationID: "conv_" + hex.EncodeToString(b)}
 }
 
 // EnsureWork returns the session's work folder, creating it for request
@@ -301,6 +310,7 @@ func (s *Session) toolset() []*tools.Tool {
 	if len(s.app.Skills.List()) > 0 {
 		all = append(all, s.skillTool())
 	}
+	all = append(all, s.app.Artifacts.Tools(s.conversationID, func() int { return s.turn })...)
 	return all
 }
 
@@ -309,6 +319,7 @@ func (s *Session) Send(ctx context.Context, user llm.Message, ev Events) (string
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cfg := s.app.Config.Get()
+	s.turn++
 	mode := s.Mode.orBuild()
 	if mode == ModeLoop { // a plain Send in loop mode (e.g. the dashboard) builds
 		mode = ModeBuild
