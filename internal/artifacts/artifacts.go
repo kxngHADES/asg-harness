@@ -1,5 +1,6 @@
-// Package artifacts defines the versioned artifact schema (see schema.go and
-// docs/artifacts.md) and the provider-neutral artifact tools built on it.
+// Package artifacts defines the versioned artifact schema (schema.go), its
+// storage and lifecycle (store.go, backend.go) and the provider-neutral
+// artifact tools (this file). See docs/artifacts.md.
 package artifacts
 
 import (
@@ -9,45 +10,35 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
-	"sync"
-	"time"
+	"unicode/utf8"
 
 	"github.com/kxngHADES/asg-harness/internal/llm"
 	"github.com/kxngHADES/asg-harness/internal/tools"
 )
 
-// Store is a concurrency-safe artifact registry. A desktop persistence adapter
-// can implement the same operations without changing tool definitions.
-type Store struct {
-	mu      sync.RWMutex
-	records map[string]Artifact
-	// Limits returns the payload limits to enforce; it is read on every call
-	// so configuration changes apply at once. Nil uses DefaultLimits.
-	Limits func() Limits
+// Result is the response every artifact tool returns (documented in
+// docs/artifacts.md, "Tool responses").
+type Result struct {
+	// Status is created, exists, updated, unchanged, ok, deleted,
+	// already_deleted, exported or error.
+	Status string `json:"status"`
+	// Artifact is the full envelope (artifact.get) or a summary.
+	Artifact any `json:"artifact,omitempty"`
+	// Artifacts are summaries (artifact.list).
+	Artifacts []Summary `json:"artifacts,omitempty"`
+	// ContentTruncated is set by artifact.get when content was over the
+	// result limit; ContentPreview then holds its start.
+	ContentTruncated bool        `json:"content_truncated,omitempty"`
+	ContentPreview   string      `json:"content_preview,omitempty"`
+	File             *ExportFile `json:"file,omitempty"`
+	Note             string      `json:"note,omitempty"`
+	Error            *Error      `json:"error,omitempty"`
 }
 
-func NewStore() *Store { return &Store{records: map[string]Artifact{}} }
-
-func (s *Store) limits() Limits {
-	if s.Limits == nil {
-		return DefaultLimits()
-	}
-	return s.Limits().withDefaults()
-}
-
-// Envelope is the result every artifact tool returns.
-type Envelope struct {
-	Status    string     `json:"status"`
-	Artifact  *Artifact  `json:"artifact,omitempty"`
-	Artifacts []Artifact `json:"artifacts,omitempty"`
-	Error     *Error     `json:"error,omitempty"`
-}
-
-func result(status string, a *Artifact, many []Artifact) string {
-	b, _ := json.Marshal(Envelope{Status: status, Artifact: a, Artifacts: many})
-	return string(b)
+func respond(r Result) (string, error) {
+	b, _ := json.Marshal(r)
+	return string(b), nil
 }
 
 func fail(err error) (string, error) {
@@ -55,12 +46,7 @@ func fail(err error) (string, error) {
 	if !errors.As(err, &e) {
 		e = &Error{Code: CodeInvalidRequest, Message: err.Error()}
 	}
-	b, _ := json.Marshal(Envelope{Status: "error", Error: e})
-	return string(b), nil
-}
-
-func notFound(id string) error {
-	return errf(CodeNotFound, "id", "artifact %q not found in this conversation", id)
+	return respond(Result{Status: "error", Error: e})
 }
 
 func newID() (string, error) {
@@ -71,22 +57,8 @@ func newID() (string, error) {
 	return idPrefix + hex.EncodeToString(b), nil
 }
 
-// input is the argument shape shared by artifact.create and artifact.update.
-type input struct {
-	ID            string          `json:"id"`
-	SchemaVersion string          `json:"schema_version"`
-	Type          string          `json:"type"`
-	Format        string          `json:"format"`
-	Title         string          `json:"title"`
-	Summary       *string         `json:"summary"`
-	Display       string          `json:"display"`
-	Content       json.RawMessage `json:"content"`
-	ContentRef    *ContentRef     `json:"content_ref"`
-	Metadata      json.RawMessage `json:"metadata"`
-}
-
-func decodeInput(b json.RawMessage) (input, error) {
-	var v input
+func decodeInput(b json.RawMessage) (Input, error) {
+	var v Input
 	if len(b) == 0 {
 		b = json.RawMessage(`{}`)
 	}
@@ -101,9 +73,22 @@ func decodeInput(b json.RawMessage) (input, error) {
 	return v, nil
 }
 
-// Tools registers the central artifact tool group for a conversation. turn is
-// read for each create/update, so one registration spans all rounds of a turn.
-func (s *Store) Tools(conversation string, turn func() int) []*tools.Tool {
+func needID(id string) error {
+	if strings.TrimSpace(id) == "" {
+		return errf(CodeMissingField, "id", "id is required")
+	}
+	return nil
+}
+
+// When-to-use guidance shared by the tool descriptions.
+const createGuidance = "Use an artifact for substantial, self-contained output the user will view, reuse or download: " +
+	"a diagram, chart, table of data, document, a complete file of code or a diff, or a media file. " +
+	"Keep short snippets, single commands and conversational answers in your reply instead. " +
+	"After creating one, refer to it by id and summarise it in a sentence rather than repeating its content."
+
+// Tools registers the artifact tool group for one scope. turn is read on
+// each create/update, so one registration spans all rounds of a turn.
+func (s *Store) Tools(sc Scope, turn func() int) []*tools.Tool {
 	str := func(d string) map[string]any { return map[string]any{"type": "string", "description": d} }
 	enum := func(d string, vals []string) map[string]any {
 		return map[string]any{"type": "string", "description": d, "enum": vals}
@@ -112,31 +97,29 @@ func (s *Store) Tools(conversation string, turn func() int) []*tools.Tool {
 	for _, t := range Types() {
 		pairs = append(pairs, t+" ("+strings.Join(Formats(t), ", ")+")")
 	}
-	envelope := map[string]any{
-		"type":    enum("Semantic category: "+strings.Join(pairs, "; "), Types()),
+	props := map[string]any{
+		"id":      str("Artifact ID (art_…)"),
+		"type":    enum("Semantic category and its formats: "+strings.Join(pairs, "; "), Types()),
 		"format":  str("Representation, valid for the type (see type). Text formats take a string as content; chart/vega-lite and table/json take a JSON object."),
 		"title":   str(fmt.Sprintf("Short title (max %d characters)", MaxTitleChars)),
-		"summary": str("Concise description"),
+		"summary": str("One-sentence description"),
 		"display": enum("Presentation hint only (default inline)", []string{DisplayInline, DisplaySidepanel, DisplayAttachment}),
 		"content": map[string]any{"description": "The payload: a string for text formats (mermaid, dot, svg, csv, markdown, html, text, source, diff) or a JSON object for vega-lite and table/json. Omit when content_ref is given."},
-		"content_ref": map[string]any{"type": "object", "description": "Reference to stored bytes, for binary media or large content, instead of inline content",
+		"content_ref": map[string]any{"type": "object", "description": "Use instead of content for binary media or large files: a file: URI of a local file (copied into artifact storage), or an https: URL",
 			"properties": map[string]any{
-				"uri":        str("asg:, file: or https: URI of the stored content"),
+				"uri":        str("file: or https: URI (asg: for content already in artifact storage)"),
 				"media_type": str("MIME type, e.g. image/png"),
-				"size_bytes": map[string]any{"type": "integer", "description": "Size of the referenced content"},
+				"size_bytes": map[string]any{"type": "integer", "description": "Size of the content, if known"},
 				"sha256":     str("Optional lowercase hex SHA-256 of the content"),
 			}, "required": []string{"uri", "media_type"}},
-		"metadata":       map[string]any{"type": "object", "description": "Optional type-specific details, e.g. {\"language\":\"go\"} for code"},
-		"schema_version": str("Artifact schema version; omit for the current one (" + SchemaVersion + ")"),
+		"metadata":        map[string]any{"type": "object", "description": "Optional type-specific details, e.g. {\"language\":\"go\"} for code"},
+		"schema_version":  str("Artifact schema version; omit for the current one (" + SchemaVersion + ")"),
+		"idempotency_key": str("Optional key unique to this artifact; repeating a create with the same key returns the first result instead of a duplicate"),
 	}
-	schema := func(req []string, keys ...string) map[string]any {
+	params := func(req []string, keys ...string) map[string]any {
 		p := map[string]any{}
 		for _, k := range keys {
-			if v, ok := envelope[k]; ok {
-				p[k] = v
-			} else {
-				p[k] = str("Artifact ID")
-			}
+			p[k] = props[k]
 		}
 		m := map[string]any{"type": "object", "properties": p}
 		if len(req) > 0 {
@@ -144,173 +127,161 @@ func (s *Store) Tools(conversation string, turn func() int) []*tools.Tool {
 		}
 		return m
 	}
-	makeTool := func(name, description string, params map[string]any, run func(context.Context, json.RawMessage) (string, error)) *tools.Tool {
-		return &tools.Tool{Source: "builtin", Spec: llm.ToolSpec{Name: name, Description: description, Parameters: params}, Run: run}
+	makeTool := func(name, description string, ps map[string]any, run func(context.Context, json.RawMessage) (string, error)) *tools.Tool {
+		return &tools.Tool{Source: "builtin", Spec: llm.ToolSpec{Name: name, Description: description, Parameters: ps}, Run: run}
 	}
-	all := []string{"type", "format", "title", "summary", "display", "content", "content_ref", "metadata", "schema_version"}
+	payload := []string{"type", "format", "title", "summary", "display", "content", "content_ref", "metadata", "schema_version"}
 
-	lookup := func(id string) (Artifact, error) {
-		r, ok := s.records[id]
-		if !ok || r.ConversationID != conversation {
-			return Artifact{}, notFound(id)
-		}
-		return r, nil
-	}
-
-	create := makeTool("artifact.create", "Create a structured artifact (diagram, chart, table, document, code or media reference) associated with this conversation and assistant turn. Content is validated against artifact schema "+SchemaVersion+".",
-		schema([]string{"type", "format", "title"}, all...), func(_ context.Context, b json.RawMessage) (string, error) {
-			v, err := decodeInput(b)
+	create := makeTool("artifact.create", "Create an artifact. "+createGuidance+" Content is validated against artifact schema "+SchemaVersion+"; the result is a summary with the new id.",
+		params([]string{"type", "format", "title"}, append(payload, "idempotency_key")...), func(_ context.Context, b json.RawMessage) (string, error) {
+			in, err := decodeInput(b)
 			if err != nil {
 				return fail(err)
 			}
-			key, err := newID()
+			a, created, err := s.Create(sc, turn(), in)
 			if err != nil {
 				return fail(err)
 			}
-			now := time.Now().UTC()
-			a := Artifact{SchemaVersion: SchemaVersion, ID: key, ConversationID: conversation, Turn: turn(), CreatedBy: DefaultCreatedBy, Revision: 1,
-				Type: strings.TrimSpace(v.Type), Format: strings.TrimSpace(v.Format), Title: strings.TrimSpace(v.Title), Display: v.Display,
-				Content: clone(v.Content), ContentRef: v.ContentRef, Metadata: clone(v.Metadata), CreatedAt: now, UpdatedAt: now}
-			if v.Summary != nil {
-				a.Summary = *v.Summary
+			if !created {
+				return respond(Result{Status: "exists", Artifact: Summarize(a, s.contentSize(a)), Note: "an identical artifact already exists; it was not created again"})
 			}
-			if a.Display == "" {
-				a.Display = DefaultDisplay
-			}
-			if err := Validate(&a, s.limits()); err != nil {
-				return fail(err)
-			}
-			s.mu.Lock()
-			s.records[key] = a
-			s.mu.Unlock()
-			return result("created", &a, nil), nil
+			return respond(Result{Status: "created", Artifact: Summarize(a, 0)})
 		})
 
-	update := makeTool("artifact.update", "Update an artifact. Only the fields given change; the whole artifact is re-validated and its revision increases. Giving content clears content_ref and vice versa.",
-		schema([]string{"id"}, append([]string{"id"}, all...)...), func(_ context.Context, b json.RawMessage) (string, error) {
-			v, err := decodeInput(b)
+	updateParams := params([]string{"id"}, append([]string{"id"}, payload...)...)
+	updateParams["properties"].(map[string]any)["mode"] = enum("merge (default): change only the fields given. replace: set the whole artifact; type, format, title and content or content_ref are required and omitted fields reset.", []string{"merge", "replace"})
+	updateParams["properties"].(map[string]any)["expected_revision"] = map[string]any{"type": "integer", "description": "Optional: fail with conflict unless the artifact is at this revision"}
+	update := makeTool("artifact.update", "Update an existing artifact instead of creating a new one when the user asks for changes. The id stays the same and revision increases; the whole artifact is re-validated. An update that changes nothing reports unchanged.",
+		updateParams, func(_ context.Context, b json.RawMessage) (string, error) {
+			in, err := decodeInput(b)
+			if err == nil {
+				err = needID(in.ID)
+			}
 			if err != nil {
 				return fail(err)
 			}
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			a, err := lookup(v.ID)
+			a, changed, err := s.Update(sc, turn(), in)
 			if err != nil {
 				return fail(err)
 			}
-			if v.Type != "" {
-				a.Type = strings.TrimSpace(v.Type)
+			if !changed {
+				return respond(Result{Status: "unchanged", Artifact: Summarize(a, s.contentSize(a))})
 			}
-			if v.Format != "" {
-				a.Format = strings.TrimSpace(v.Format)
-			}
-			if v.Title != "" {
-				a.Title = strings.TrimSpace(v.Title)
-			}
-			if v.Summary != nil {
-				a.Summary = *v.Summary
-			}
-			if v.Display != "" {
-				a.Display = v.Display
-			}
-			if len(v.Content) > 0 && !isNull(v.Content) {
-				a.Content, a.ContentRef, a.Encoding = clone(v.Content), nil, ""
-			}
-			if v.ContentRef != nil {
-				a.Content, a.ContentRef, a.Encoding = nil, v.ContentRef, ""
-			}
-			if len(v.Metadata) > 0 {
-				a.Metadata = clone(v.Metadata)
-			}
-			if a.Type != s.records[v.ID].Type || a.Format != s.records[v.ID].Format {
-				a.Encoding = "" // re-derived for the new format
-			}
-			a.SchemaVersion = SchemaVersion
-			a.Revision++
-			a.Turn = turn()
-			a.UpdatedAt = time.Now().UTC()
-			if err := Validate(&a, s.limits()); err != nil {
-				return fail(err)
-			}
-			s.records[v.ID] = a
-			return result("updated", &a, nil), nil
+			return respond(Result{Status: "updated", Artifact: Summarize(a, 0)})
 		})
 
-	get := makeTool("artifact.get", "Retrieve an artifact's envelope and content.", schema([]string{"id"}, "id"), func(_ context.Context, b json.RawMessage) (string, error) {
-		v, err := decodeInput(b)
-		if err != nil {
-			return fail(err)
-		}
-		s.mu.RLock()
-		a, err := lookup(v.ID)
-		s.mu.RUnlock()
-		if err != nil {
-			return fail(err)
-		}
-		return result("ok", &a, nil), nil
-	})
+	get := makeTool("artifact.get", "Retrieve an artifact's envelope and content. Large content is truncated to a preview; use artifact.export to get the full content as a file.",
+		params([]string{"id"}, "id"), func(_ context.Context, b json.RawMessage) (string, error) {
+			in, err := decodeInput(b)
+			if err == nil {
+				err = needID(in.ID)
+			}
+			if err != nil {
+				return fail(err)
+			}
+			a, err := s.Get(sc, in.ID)
+			if err != nil {
+				return fail(err)
+			}
+			if max := s.limits().MaxResultBytes; len(a.Content) > max {
+				r := Result{Status: "ok", ContentTruncated: true, ContentPreview: preview(a.Content, max),
+					Note: fmt.Sprintf("content is %d bytes, over the %d-byte result limit; call artifact.export with format native for the full file", len(a.Content), max)}
+				size := len(a.Content)
+				a.Content = nil
+				r.Artifact = withSize{a, size}
+				return respond(r)
+			}
+			return respond(Result{Status: "ok", Artifact: a})
+		})
 
-	list := makeTool("artifact.list", "List artifacts associated with this conversation, optionally filtered to a turn or type.",
+	list := makeTool("artifact.list", "List this conversation's artifacts as summaries (no content), oldest first, optionally filtered by turn or type.",
 		map[string]any{"type": "object", "properties": map[string]any{
-			"turn": map[string]any{"type": "integer", "description": "Optional assistant turn number"},
-			"type": enum("Optional artifact type", Types()),
+			"turn":            map[string]any{"type": "integer", "description": "Only artifacts last changed in this assistant turn"},
+			"type":            enum("Only artifacts of this type", Types()),
+			"include_deleted": map[string]any{"type": "boolean", "description": "Also list soft-deleted artifacts"},
 		}}, func(_ context.Context, b json.RawMessage) (string, error) {
 			var v struct {
-				Turn int    `json:"turn"`
-				Type string `json:"type"`
+				Turn           int    `json:"turn"`
+				Type           string `json:"type"`
+				IncludeDeleted bool   `json:"include_deleted"`
 			}
 			if len(b) > 0 {
 				if e := json.Unmarshal(b, &v); e != nil {
 					return fail(errf(CodeInvalidRequest, "", "invalid arguments: %v", e))
 				}
 			}
-			s.mu.RLock()
-			var rs []Artifact
-			for _, r := range s.records {
-				if r.ConversationID == conversation && (v.Turn == 0 || r.Turn == v.Turn) && (v.Type == "" || r.Type == v.Type) {
-					rs = append(rs, r)
-				}
+			rs := s.List(sc, Filter{Turn: v.Turn, Type: v.Type, IncludeDeleted: v.IncludeDeleted})
+			out := make([]Summary, 0, len(rs))
+			for _, a := range rs {
+				out = append(out, Summarize(a, s.contentSize(a)))
 			}
-			s.mu.RUnlock()
-			sort.Slice(rs, func(i, j int) bool { return rs[i].CreatedAt.Before(rs[j].CreatedAt) })
-			return result("ok", nil, rs), nil
+			return respond(Result{Status: "ok", Artifacts: out})
 		})
 
-	del := makeTool("artifact.delete", "Delete an artifact from this conversation.", schema([]string{"id"}, "id"), func(_ context.Context, b json.RawMessage) (string, error) {
-		v, err := decodeInput(b)
-		if err != nil {
-			return fail(err)
-		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		a, err := lookup(v.ID)
-		if err != nil {
-			return fail(err)
-		}
-		delete(s.records, v.ID)
-		return result("deleted", &a, nil), nil
-	})
+	del := makeTool("artifact.delete", "Delete an artifact this conversation created. It is soft-deleted: earlier references to its id still resolve as deleted, and its content is purged after the retention period. Deleting it again reports already_deleted.",
+		params([]string{"id"}, "id"), func(_ context.Context, b json.RawMessage) (string, error) {
+			in, err := decodeInput(b)
+			if err == nil {
+				err = needID(in.ID)
+			}
+			if err != nil {
+				return fail(err)
+			}
+			a, deleted, err := s.Delete(sc, in.ID)
+			if err != nil {
+				return fail(err)
+			}
+			status := "deleted"
+			if !deleted {
+				status = "already_deleted"
+			}
+			return respond(Result{Status: status, Artifact: Summarize(a, 0)})
+		})
 
-	export := makeTool("artifact.export", "Return the artifact envelope in a requested format for the caller to save.",
+	export := makeTool("artifact.export", "Write an artifact to a file and return its path: json is the full envelope; native is the content in its own format (.mmd, .svg, .csv, .md, .diff, source file, or the stored media file).",
 		map[string]any{"type": "object", "required": []string{"id", "format"}, "properties": map[string]any{
-			"id": str("Artifact ID"), "format": enum("Export format", []string{"json"}),
+			"id": props["id"], "format": enum("Export format", ExportFormats),
 		}}, func(_ context.Context, b json.RawMessage) (string, error) {
 			var v struct{ ID, Format string }
 			if e := json.Unmarshal(b, &v); e != nil {
 				return fail(errf(CodeInvalidRequest, "", "invalid arguments: %v", e))
 			}
-			if !strings.EqualFold(v.Format, "json") {
-				return fail(errf(CodeUnsupportedFormat, "format", "unsupported export format %q; supported format: json", v.Format))
+			if err := needID(v.ID); err != nil {
+				return fail(err)
 			}
-			s.mu.RLock()
-			a, err := lookup(v.ID)
-			s.mu.RUnlock()
+			a, f, err := s.Export(sc, v.ID, v.Format)
 			if err != nil {
 				return fail(err)
 			}
-			return result("exported", &a, nil), nil
+			return respond(Result{Status: "exported", Artifact: Summarize(a, s.contentSize(a)), File: &f})
 		})
 	return []*tools.Tool{create, update, get, list, del, export}
+}
+
+// withSize is an envelope whose content was left out of a result.
+type withSize struct {
+	Artifact
+	ContentBytes int `json:"content_bytes"`
+}
+
+// preview returns the start of content: the text itself for strings, the
+// raw JSON otherwise, cut at a rune boundary.
+func preview(c json.RawMessage, max int) string {
+	text := string(c)
+	var s string
+	if json.Unmarshal(c, &s) == nil {
+		text = s
+	}
+	if max > 2000 {
+		max = 2000
+	}
+	if len(text) <= max {
+		return text
+	}
+	for max > 0 && !utf8.RuneStart(text[max]) {
+		max--
+	}
+	return text[:max] + "…"
 }
 
 func clone(b json.RawMessage) json.RawMessage {

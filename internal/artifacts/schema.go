@@ -17,9 +17,9 @@ import (
 // SchemaVersion is the artifact schema version this build writes. The rules
 // for changing it are in docs/artifacts.md ("Schema evolution").
 const (
-	SchemaVersion      = "1.0"
+	SchemaVersion      = "1.1"
 	SchemaMajor        = 1
-	SchemaMinor        = 0
+	SchemaMinor        = 1
 	MaxTitleChars      = 200
 	MaxSummaryChars    = 2000
 	DefaultDisplay     = DisplayInline
@@ -28,6 +28,7 @@ const (
 	defaultContentMax  = 256 << 10 // 256 KiB of inline content
 	defaultMetadataMax = 16 << 10  // 16 KiB of metadata
 	defaultRefMax      = 100 << 20 // 100 MiB referenced object
+	defaultResultMax   = 32 << 10  // 32 KiB of content returned to the model
 )
 
 // Display hints. They tell a renderer where to show an artifact; they never
@@ -50,11 +51,16 @@ const (
 type Artifact struct {
 	SchemaVersion string `json:"schema_version"`
 	ID            string `json:"id"`
-	// Association and ownership.
+	// Association and ownership. UserID and WorkspaceID were added in 1.1.
+	UserID         string `json:"user_id,omitempty"`
+	WorkspaceID    string `json:"workspace_id,omitempty"`
 	ConversationID string `json:"conversation_id"`
 	Turn           int    `json:"turn"`
 	CreatedBy      string `json:"created_by"`
 	Revision       int    `json:"revision"`
+	// IdempotencyKey (1.1) makes a retried artifact.create return the
+	// artifact the first call made instead of a duplicate.
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
 	// What it is.
 	Type     string `json:"type"`
 	Format   string `json:"format"`
@@ -68,6 +74,9 @@ type Artifact struct {
 	Metadata   json.RawMessage `json:"metadata,omitempty"`
 	CreatedAt  time.Time       `json:"created_at"`
 	UpdatedAt  time.Time       `json:"updated_at"`
+	// DeletedAt (1.1) marks a soft-deleted artifact: its id still resolves
+	// so conversation history stays consistent, but it can't be changed.
+	DeletedAt *time.Time `json:"deleted_at,omitempty"`
 }
 
 // ContentRef points at content held outside the envelope: binary media and
@@ -84,11 +93,12 @@ type Limits struct {
 	MaxContentBytes   int   // inline content, as encoded JSON
 	MaxMetadataBytes  int   // metadata object, as encoded JSON
 	MaxReferenceBytes int64 // size_bytes declared by a content_ref
+	MaxResultBytes    int   // content artifact.get returns inline to the model
 }
 
 // DefaultLimits returns the built-in payload limits.
 func DefaultLimits() Limits {
-	return Limits{MaxContentBytes: defaultContentMax, MaxMetadataBytes: defaultMetadataMax, MaxReferenceBytes: defaultRefMax}
+	return Limits{MaxContentBytes: defaultContentMax, MaxMetadataBytes: defaultMetadataMax, MaxReferenceBytes: defaultRefMax, MaxResultBytes: defaultResultMax}
 }
 
 func (l Limits) withDefaults() Limits {
@@ -101,6 +111,9 @@ func (l Limits) withDefaults() Limits {
 	}
 	if l.MaxReferenceBytes <= 0 {
 		l.MaxReferenceBytes = d.MaxReferenceBytes
+	}
+	if l.MaxResultBytes <= 0 {
+		l.MaxResultBytes = d.MaxResultBytes
 	}
 	return l
 }
@@ -117,6 +130,9 @@ const (
 	CodeInvalidDisplay     = "invalid_display"
 	CodePayloadTooLarge    = "payload_too_large"
 	CodeNotFound           = "not_found"
+	CodeDeleted            = "deleted"
+	CodeConflict           = "conflict"
+	CodeStorage            = "storage_error"
 )
 
 // Error is a validation or tool error with a stable machine-readable code.

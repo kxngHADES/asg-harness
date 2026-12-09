@@ -103,9 +103,20 @@ type Config struct {
 	Artifacts ArtifactsConfig `json:"artifacts,omitempty"`
 }
 
-// ArtifactsConfig bounds artifact payloads (see docs/artifacts.md). Zero
-// keeps the built-in default for that limit.
+// ArtifactsConfig sets where artifacts are stored, their payload limits and
+// how long they are kept (see docs/artifacts.md). Zero keeps the default.
 type ArtifactsConfig struct {
+	// Dir is the artifact store (default ~/.asg/artifacts).
+	Dir string `json:"dir,omitempty"`
+	// MaxResultBytes caps content artifact.get returns to the model before
+	// it is truncated to a preview (default 32768, 32 KiB).
+	MaxResultBytes int `json:"max_result_bytes,omitempty"`
+	// DeletedRetentionDays keeps a deleted artifact's content this long
+	// before purging it (default 30; negative purges at once).
+	DeletedRetentionDays int `json:"deleted_retention_days,omitempty"`
+	// RetentionDays purges artifacts not updated for this many days
+	// (default 0: keep forever).
+	RetentionDays int `json:"retention_days,omitempty"`
 	// MaxContentBytes caps inline content (default 262144, 256 KiB).
 	MaxContentBytes int `json:"max_content_bytes,omitempty"`
 	// MaxMetadataBytes caps the metadata object (default 16384, 16 KiB).

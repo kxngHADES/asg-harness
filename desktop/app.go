@@ -354,6 +354,7 @@ func (a *App) loadLive(id string) (*liveSession, error) {
 	}
 	s := a.core.NewSession()
 	s.History = f.History
+	s.SetConversation(id, userTurns(f.History)) // artifacts survive a restart
 	s.Plan, s.PlanGoal = f.Plan, f.PlanGoal
 	s.Usage = f.Usage
 	if m, ok := agent.ParseMode(f.Mode); ok {
@@ -781,6 +782,10 @@ func (a *App) DeleteSession(id string) error {
 	}
 	a.mu.Unlock()
 	err := a.store.DeleteSession(id)
+	if err == nil {
+		// The conversation is gone, so its artifacts would be orphans.
+		_, _ = a.core.Artifacts.DeleteConversation(id)
+	}
 	a.emit("asg:sessions", nil)
 	return err
 }
@@ -1214,4 +1219,16 @@ func clipStr(s string, n int) string {
 		return s
 	}
 	return s[:n] + "\n… (clipped)"
+}
+
+// userTurns counts the user messages in a history: the turn number a
+// restored session continues from.
+func userTurns(h []llm.Message) int {
+	n := 0
+	for _, m := range h {
+		if m.Role == llm.RoleUser {
+			n++
+		}
+	}
+	return n
 }
