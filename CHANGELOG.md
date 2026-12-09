@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/kxngHADES/asg-harness/compare/v0.11.0...v0.12.0) (2026-12-08)
+
+
+### Features
+
+* add provider-neutral artifact tools ([#60](https://github.com/kxngHADES/asg-harness/issues/60)) ([bd6ae07](https://github.com/kxngHADES/asg-harness/commit/bd6ae0762b2521a60dc5785820a9c7e6408c4e9f))
+
 ## [0.11.0](https://github.com/kxngHADES/asg-harness/compare/v0.10.0...v0.11.0) (2026-12-07)
 
 
