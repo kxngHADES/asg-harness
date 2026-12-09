@@ -30,6 +30,7 @@ that change things).
 | `web_fetch` | fetches a URL | yes |
 | `ask_user` | [asks you a question](review-and-questions.md#ask_user) | no |
 | `use_skill`, `memory_save`, `memory_delete` | skills and memories | no |
+| `artifact.create`, `.update`, `.get`, `.list`, `.delete`, `.export` | [structured artifacts](artifacts.md): diagrams, charts, tables, documents, code, media | no |
 
 In plan and ask modes the model only gets the read-only tools, plus
 `web_fetch`, `screenshot`, `ask_user` and the memory and skill tools.

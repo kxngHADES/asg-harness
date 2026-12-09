@@ -59,6 +59,10 @@ func NewApp(cfg *config.Store) *App {
 	}
 	if cfg != nil {
 		a.Tools.Add(a.computerTool())
+		a.Artifacts.Limits = func() artifacts.Limits {
+			c := cfg.Get().Artifacts
+			return artifacts.Limits{MaxContentBytes: c.MaxContentBytes, MaxMetadataBytes: c.MaxMetadataBytes, MaxReferenceBytes: c.MaxReferenceBytes}
+		}
 	}
 	a.ReloadTools()
 	return a

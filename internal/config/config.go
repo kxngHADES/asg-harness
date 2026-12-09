@@ -99,6 +99,20 @@ type Config struct {
 	Flavor string `json:"flavor,omitempty"`
 	// Computer configures live computer use (the computer tool).
 	Computer ComputerConfig `json:"computer"`
+	// Artifacts sets the payload limits for artifact tools.
+	Artifacts ArtifactsConfig `json:"artifacts,omitempty"`
+}
+
+// ArtifactsConfig bounds artifact payloads (see docs/artifacts.md). Zero
+// keeps the built-in default for that limit.
+type ArtifactsConfig struct {
+	// MaxContentBytes caps inline content (default 262144, 256 KiB).
+	MaxContentBytes int `json:"max_content_bytes,omitempty"`
+	// MaxMetadataBytes caps the metadata object (default 16384, 16 KiB).
+	MaxMetadataBytes int `json:"max_metadata_bytes,omitempty"`
+	// MaxReferenceBytes caps the size a content_ref may declare
+	// (default 104857600, 100 MiB).
+	MaxReferenceBytes int64 `json:"max_reference_bytes,omitempty"`
 }
 
 // ComputerConfig configures computer use: ASG seeing the screen and moving
