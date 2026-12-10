@@ -8,7 +8,7 @@
   const api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.ASGSafe = api;
-})(typeof self !== "undefined" ? self : this, function () {
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
   // Must match artifacts.RendererCSP (checked by a Go test).
   const RENDERER_CSP = "default-src 'none'; img-src data: blob:; media-src data: blob:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'";
 

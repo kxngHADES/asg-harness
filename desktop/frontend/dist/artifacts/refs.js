@@ -10,7 +10,7 @@
   const api = factory(root);
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.ASGArtifactRefs = api;
-})(typeof self !== "undefined" ? self : this, function (root) {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   // plan walks transcript items and returns, per tool item index, the refs

@@ -85,3 +85,56 @@ already saved in the conversation history and returns a `Ref`:
   conversation's), `deleted`, or `error`, using the title saved in the ref.
 - Ordinary Markdown, code blocks, Mermaid fences and the file-based HTML side
   panel are untouched. They don't go through refs.
+
+## Writing a renderer
+
+Renderers live in `desktop/frontend/dist/artifacts/renderers/` and register
+themselves with `ASGArtifactRegistry` (`artifacts/registry.js`). Adding one
+needs no change to the chat transcript or the container: add the script to
+`index.html` and register it.
+
+```js
+ASGArtifactRegistry.register({
+  id: "chart.vega-lite",           // unique id
+  type: "chart",                   // artifact type
+  formats: ["vega-lite"],          // formats it handles; ["*"] = any format of the type
+  payload: 1,                      // envelope major version it understands
+  modes: ["inline", "sidepanel"],  // presentations it supports (see "Display routing")
+  interactive: false,              // an interactive component (subject to routing rules)
+  actions: ["expand", "sidepanel", "copy", "source", "export", "retry"],
+  exports: [{ format: "png", label: "PNG image", ext: ".png" }], // made in the browser
+  render(el, view, ctx) {
+    // Draw view into el. May return a promise.
+    return {
+      copyText: () => view.text,                   // what Copy copies
+      exportData: async (format) => ({ data, mime, ext }), // for the exports above
+      destroy: () => {},                           // stop observers/timers
+    };
+  },
+});
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | Unique. Registering the same `type/format` again replaces the earlier renderer, so a later script can override a built-in one. |
+| `type`, `formats` | What it renders. Lookup order: exact `type/format`, then `type/*`, then the source fallback. |
+| `payload` | The schema major version it understands. A `2.x` envelope never reaches a `payload: 1` renderer; it gets the fallback. |
+| `modes` | `inline`, `sidepanel`, `attachment`, `interactive`. Used by display routing. Default: inline and side panel. |
+| `actions` | Container controls to show: `expand`, `sidepanel`, `copy`, `source`, `export`, `retry`, `zoom`. Default: all but zoom. |
+| `exports` | Client-side exports (`{format, label, ext, lossy?, warning?}`) it can produce from what it drew. Server-side exports come from `view.exports`. |
+| `render(el, view, ctx)` | Draws into `el`. `ctx` has `sid`, `mode` (`inline` or `sidepanel`), `theme` and `openURL`. |
+
+### Lifecycle and errors
+
+1. The container resolves the renderer from `view.type`, `view.format` and
+   `view.schema_version`.
+2. It shows a loading state, then calls `render` through
+   `ASGArtifactRegistry.renderInto`.
+3. If `render` throws, rejects or runs past `ASGSafe.LIMITS.renderMs` (8 s),
+   the content is drawn by the source fallback instead and the container shows
+   the error with a Retry button. The rest of the chat is unaffected.
+4. When the view changes (a new revision) or the artifact is moved to the side
+   panel, `destroy()` is called on the old handle.
+
+Only `view.state === "ok"` reaches a renderer. Rejected, missing, deleted and
+error states are handled by the container.
