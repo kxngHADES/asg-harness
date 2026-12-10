@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0](https://github.com/kxngHADES/asg-harness/compare/v0.12.0...v0.13.0) (2026-12-10)
+
+
+### Features
+
+* **artifacts:** add artifact tools, safe inline rendering, routing and export ([#62](https://github.com/kxngHADES/asg-harness/issues/62)) ([60349e7](https://github.com/kxngHADES/asg-harness/commit/60349e7c5bcd37fbe09c5afd0359eb23e6519e21))
+
 ## [0.12.0](https://github.com/kxngHADES/asg-harness/compare/v0.11.0...v0.12.0) (2026-12-08)
 
 
