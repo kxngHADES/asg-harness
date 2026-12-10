@@ -19,6 +19,7 @@
     diagramChars: 50000,     // Mermaid source size
     chartPoints: 5000,       // data points drawn in one chart
     tablePage: 100,          // table rows drawn at once
+    mediaBytes: 50 * 1024 * 1024, // matches DefaultRenderLimits.MaxMediaBytes in Go
     logPage: 500,            // log lines drawn at once
     treeChildren: 200,       // children shown per JSON node before "show more"
     textChars: 200000,       // source shown in a <pre>

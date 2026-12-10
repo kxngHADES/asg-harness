@@ -180,3 +180,28 @@
 .art-db-table > summary { cursor: pointer; font-weight: 600; }
 .art-db-col { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
 .art-code .codeblock-head .copy { display: none; } .art-code .codeblock { margin: 0; border: 0; border-radius: 0; }
+
+/* ---------- media and documents (#49) ---------- */
+.art-file { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; font-size: 13px; }
+.art-thumb { display: block; margin: 10px 14px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: repeating-conic-gradient(rgba(127,127,127,.12) 0 25%, transparent 0 50%) 0 0 / 16px 16px; cursor: zoom-in; max-width: calc(100% - 28px); overflow: hidden; }
+.art-thumb img { display: block; max-width: 100%; max-height: 320px; min-width: 48px; min-height: 48px; object-fit: contain; image-rendering: auto; }
+.art-thumb:focus-visible { outline: 2px solid var(--accent, #9be15d); outline-offset: 2px; }
+.art-lightbox { max-width: 96vw; max-height: 96vh; padding: 0; border: 0; border-radius: 10px; background: var(--surface); }
+.art-lightbox::backdrop { background: rgba(0,0,0,.75); }
+.art-lightbox img { display: block; max-width: 94vw; max-height: 90vh; object-fit: contain; }
+.art-lightbox-close { position: absolute; top: 8px; right: 8px; }
+.art-player { display: block; width: calc(100% - 28px); margin: 10px 14px; }
+audio.art-player { height: 40px; }
+video.art-player { max-height: 420px; background: #000; border-radius: 8px; }
+.art-transcript { margin: 0 14px 10px; font-size: 12px; }
+.art-transcript > summary { cursor: pointer; color: var(--muted); }
+.art-pdf { padding: 10px 14px; }
+.art-pdf iframe { display: block; width: 100%; height: 360px; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+.art-pdf.full iframe { height: calc(100vh - 160px); }
+.art-pdf-open { margin-top: 8px; }
+.art-doc { max-height: 480px; overflow: auto; }
+.art-doc.full { max-height: none; }
+.art-md { padding: 4px 16px 12px; }
+.art-doc-frame { display: block; width: 100%; height: 420px; border: 0; background: #fff; }
+.art-doc.full .art-doc-frame { height: calc(100vh - 160px); }
+.art-doc-text { white-space: pre-wrap; }

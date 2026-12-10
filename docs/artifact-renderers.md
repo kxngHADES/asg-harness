@@ -216,3 +216,33 @@ command in a log is not executed, and an HTTP exchange is not sent again.
 | `test/coverage` | `test.coverage` | `{"files": [{"path", "covered", "total"} or {"path", "percent"}], "total": {...}}`. Lowest coverage first. |
 | `git/graph` | `git.graph` | `{"commits": [{"id", "message", "parents", "author", "date", "refs"}]}`, newest first, drawn with branch lanes like `git log --graph`. |
 | `database/schema` | `database.schema` | `{"tables": [{"name", "columns": [{"name", "type", "pk", "fk": "table.column", "nullable"}]}], "relations": [...]}`, drawn as a Mermaid ER diagram plus a list of tables. |
+
+### Media and documents
+
+| Format | Renderer | Behaviour |
+|---|---|---|
+| `media/reference` image | `media` | A lazy thumbnail (up to 320 px high). Click or Enter opens a full-size view in a modal dialog; Escape closes it and focus goes back. `metadata.alt` sets the alt text. |
+| `media/reference` audio, video | `media` | Native players with controls. They never autoplay and only preload metadata, so a large file costs nothing until it is played. Video can use `metadata.poster_id` (an image artifact). |
+| `media/reference` PDF | `media` | The first page is shown in a 360 px frame with a button that opens the full document in the side panel. |
+| `document/markdown` | `document` | Rendered in Go (raw HTML dropped, remote images blocked). Links open through `safeLink`. |
+| `document/text` | `document` | Shown as text with its spacing kept. |
+| `document/html` | `document` | An `iframe sandbox=""` with the renderer CSP: no script, no forms, no remote loads. |
+
+Files are loaded only from the app's own `/asg-artifact/<session>/<id>` route,
+and only when `view.media.previewable` is true: the type is in the preview
+list, the bytes are in artifact storage, and the size is under
+`MaxMediaBytes` (50 MiB). Anything else (for example `image/tiff`, a file
+that was never copied into storage, or a 2 GB video) gets a card that says
+why there is no preview. Downloading is always the Export menu, separate from
+previewing.
+
+**Captions and transcripts** come from separate artifacts, named in metadata:
+
+- `metadata.captions_id`: a `document/text` artifact holding WebVTT. It is
+  attached as a default `<track kind="captions">` through a `blob:` URL.
+- `metadata.transcript_id` (a `document/text` or `document/markdown`
+  artifact), or a short `metadata.transcript` string, is shown in a
+  collapsible "Transcript" section under the player.
+
+Only ids that look like artifact ids are used, and they are looked up in the
+same conversation.

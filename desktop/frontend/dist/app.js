@@ -854,6 +854,7 @@ function artifactCtx(sid, mode) {
     toast,
     openURL: (u) => { if (ASGSafe.safeLink(u)) api().OpenURL(u); },
     fileURL: (id) => `/asg-artifact/${encodeURIComponent(sid)}/${encodeURIComponent(id)}`,
+    view: (id) => api().ArtifactView(sid, id),
     openPanel: (ref) => openStructuredPanel(sid, ref),
     reload: (ref) => { ASGArtifactRefs.forget(sid, ref.id); renderSessionBody(); },
     exportArtifact: window.exportStructuredArtifact ? (view, target, handle) => exportStructuredArtifact(sid, view, target, handle) : undefined,

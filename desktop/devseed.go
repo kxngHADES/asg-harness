@@ -4,10 +4,13 @@ package main
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/kxngHADES/asg-harness/internal/llm"
@@ -83,6 +86,12 @@ func demoArtifacts(png string) []string {
 		j(map[string]any{"type": "table", "format": "json", "title": "Orders", "content": json.RawMessage(`{"columns":["id","customer","total"],"rows":[[1,"Acme",1250.50],[2,"Globex",12345678901234567890],[3,"Initech",0.10],[4,"Umbrella",-42]]}`)}),
 		j(map[string]any{"type": "table", "format": "csv", "title": "Cities", "content": "city,country,population\nLagos,Nigeria,15388000\nCairo,Egypt,10100000\nJohannesburg,South Africa,5635000\n"}),
 		j(map[string]any{"type": "media", "format": "reference", "title": "Tiny image", "content_ref": map[string]any{"uri": u, "media_type": "image/png"}}),
+		j(map[string]any{"type": "media", "format": "reference", "title": "Beep", "metadata": map[string]any{"transcript": "[0:00] A one-second 440 Hz tone."}, "content_ref": map[string]any{"uri": fileURI(seedFile("asg-seed.wav", wavTone())), "media_type": "audio/wav"}}),
+		j(map[string]any{"type": "media", "format": "reference", "title": "One-page PDF", "content_ref": map[string]any{"uri": fileURI(seedFile("asg-seed.pdf", tinyPDF())), "media_type": "application/pdf"}}),
+		j(map[string]any{"type": "media", "format": "reference", "title": "Scan (TIFF)", "content_ref": map[string]any{"uri": fileURI(seedFile("asg-seed.tif", []byte("II*\x00not really a tiff"))), "media_type": "image/tiff"}}),
+		j(map[string]any{"type": "document", "format": "markdown", "title": "Release notes", "content": "# Release 1.2\n\n- **Charts** render inline.\n- Tables sort and filter.\n\n![tracker](https://tracker.example/p.gif)\n\nSee [the docs](https://example.com/docs).\n\n<script>alert(1)</script>\n"}),
+		j(map[string]any{"type": "document", "format": "text", "title": "notes.txt", "content": "Plain text keeps   spacing\nand <b>tags</b> as text.\n"}),
+		j(map[string]any{"type": "document", "format": "html", "title": "Sandboxed page", "content": "<!doctype html><html><body style='font-family:sans-serif'><h1>Hello</h1><p>This page runs in a sandbox.</p><script>document.body.innerHTML='script ran'</script><img src='https://tracker.example/p.gif' alt='remote'></body></html>"}),
 		j(map[string]any{"type": "data", "format": "yaml", "title": "Config", "content": "server:\n  port: 8080\n  hosts: [a.example, b.example]\nlimits:\n  max: 12345678901234567890\n  ratio: 0.10\nenabled: true\n"}),
 		j(map[string]any{"type": "code", "format": "source", "title": "main.go", "metadata": map[string]any{"language": "go"}, "content": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"hello\")\n}\n"}),
 		j(map[string]any{"type": "code", "format": "diff", "title": "Fix rounding", "content": "diff --git a/calc.go b/calc.go\n--- a/calc.go\n+++ b/calc.go\n@@ -10,4 +10,5 @@ func total(xs []float64) float64 {\n \tsum := 0.0\n-\tfor _, x := range xs { sum += x }\n+\tfor _, x := range xs {\n+\t\tsum += x\n+\t}\n \treturn sum\n"}),
@@ -94,4 +103,66 @@ func demoArtifacts(png string) []string {
 		j(map[string]any{"type": "git", "format": "graph", "title": "Recent history", "content": json.RawMessage(`{"commits":[{"id":"e5f6a7b8","message":"Merge branch 'feature'","parents":["c3d4e5f6","f1e2d3c4"],"author":"dev","date":"2026-12-09","refs":["main"]},{"id":"f1e2d3c4","message":"Add division","parents":["a1b2c3d4"],"author":"dev","refs":["feature"]},{"id":"c3d4e5f6","message":"Fix README","parents":["a1b2c3d4"],"author":"dev"},{"id":"a1b2c3d4","message":"Initial commit","parents":[],"author":"dev"}]}`)}),
 		j(map[string]any{"type": "database", "format": "schema", "title": "Shop schema", "content": json.RawMessage(`{"tables":[{"name":"users","columns":[{"name":"id","type":"int","pk":true},{"name":"email","type":"text","nullable":false}]},{"name":"orders","columns":[{"name":"id","type":"int","pk":true},{"name":"user_id","type":"int","fk":"users.id"},{"name":"total","type":"numeric"}]}]}`)}),
 	}
+}
+
+func seedFile(name string, b []byte) string {
+	p := filepath.Join(os.TempDir(), name)
+	_ = os.WriteFile(p, b, 0o644)
+	return p
+}
+
+func fileURI(p string) string {
+	p = filepath.ToSlash(p)
+	if p[0] == '/' {
+		return "file://" + p
+	}
+	return "file:///" + p
+}
+
+// wavTone is one second of a quiet 440 Hz tone, 8 kHz mono 8-bit.
+func wavTone() []byte {
+	const rate = 8000
+	data := make([]byte, rate)
+	for i := range data {
+		data[i] = byte(128 + 40*math.Sin(2*math.Pi*440*float64(i)/rate))
+	}
+	b := []byte("RIFF")
+	b = binary.LittleEndian.AppendUint32(b, uint32(36+len(data)))
+	b = append(b, "WAVEfmt "...)
+	b = binary.LittleEndian.AppendUint32(b, 16)
+	b = binary.LittleEndian.AppendUint16(b, 1)
+	b = binary.LittleEndian.AppendUint16(b, 1)
+	b = binary.LittleEndian.AppendUint32(b, rate)
+	b = binary.LittleEndian.AppendUint32(b, rate)
+	b = binary.LittleEndian.AppendUint16(b, 1)
+	b = binary.LittleEndian.AppendUint16(b, 8)
+	b = append(b, "data"...)
+	b = binary.LittleEndian.AppendUint32(b, uint32(len(data)))
+	return append(b, data...)
+}
+
+// tinyPDF builds a valid one-page PDF with correct xref offsets.
+func tinyPDF() []byte {
+	stream := "BT /F1 24 Tf 72 720 Td (ASG artifact PDF preview) Tj ET"
+	objs := []string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+		fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(stream), stream),
+		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+	}
+	var b strings.Builder
+	b.WriteString("%PDF-1.4\n")
+	offs := make([]int, len(objs))
+	for i, o := range objs {
+		offs[i] = b.Len()
+		fmt.Fprintf(&b, "%d 0 obj\n%s\nendobj\n", i+1, o)
+	}
+	x := b.Len()
+	fmt.Fprintf(&b, "xref\n0 %d\n0000000000 65535 f \n", len(objs)+1)
+	for _, o := range offs {
+		fmt.Fprintf(&b, "%010d 00000 n \n", o)
+	}
+	fmt.Fprintf(&b, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(objs)+1, x)
+	return []byte(b.String())
 }
