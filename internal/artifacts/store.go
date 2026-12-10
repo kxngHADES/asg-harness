@@ -538,6 +538,8 @@ var nativeExt = map[string][2]string{
 	"document/text":     {".txt", "text/plain"},
 	"code/source":       {".txt", "text/plain"},
 	"code/diff":         {".diff", "text/x-diff"},
+	"data/json":         {".json", "application/json"},
+	"data/yaml":         {".yaml", "application/yaml"},
 }
 
 var langExt = map[string]string{
@@ -568,9 +570,12 @@ func (s *Store) native(a *Artifact) (data []byte, name, mediaType string, err er
 		return nil, "", "", errf(CodeUnsupportedFormat, "format", "no native export for %s/%s; export as json", a.Type, a.Format)
 	}
 	if a.Encoding == EncodingJSON {
-		var v any
-		_ = json.Unmarshal(a.Content, &v)
-		data, _ = json.MarshalIndent(v, "", "  ")
+		var buf bytes.Buffer // indent as-is, so long numbers keep their digits
+		if json.Indent(&buf, a.Content, "", "  ") != nil {
+			buf.Reset()
+			buf.Write(a.Content)
+		}
+		data = buf.Bytes()
 	} else {
 		var str string
 		if err := json.Unmarshal(a.Content, &str); err != nil {

@@ -1,0 +1,88 @@
+//go:build devserve
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/kxngHADES/asg-harness/internal/llm"
+)
+
+// seedDemo creates a chat ("Artifact gallery") whose assistant turn made one
+// artifact of every kind the desktop renders, so renderers can be checked in
+// a browser: go run -tags devserve . -seed
+func seedDemo(a *App) (string, error) {
+	id := "demo-artifacts"
+	f := &SessionFile{SessionMeta: SessionMeta{ID: id, Title: "Artifact gallery", Kind: KindChat, Mode: "build", Created: time.Now(), Updated: time.Now()}}
+	if err := a.store.SaveSession(f); err != nil {
+		return "", err
+	}
+	delete(a.live, id)
+	ls, err := a.loadLive(id)
+	if err != nil {
+		return "", err
+	}
+	sc := ls.sess.ArtifactScope()
+	run := map[string]func(context.Context, json.RawMessage) (string, error){}
+	for _, t := range a.core.Artifacts.Tools(sc, func() int { return 1 }) {
+		run[t.Spec.Name] = t.Run
+	}
+	media := seedMedia()
+	calls := demoArtifacts(media)
+	asst := llm.Message{Role: llm.RoleAssistant, Content: "Here is one artifact of each kind."}
+	var results []llm.Message
+	for i, args := range calls {
+		cid := fmt.Sprintf("seed_%d", i)
+		out, err := run["artifact.create"](context.Background(), json.RawMessage(args))
+		if err != nil {
+			return "", err
+		}
+		asst.ToolCalls = append(asst.ToolCalls, llm.ToolCall{ID: cid, Name: "artifact.create", Args: json.RawMessage(args)})
+		results = append(results, llm.Message{Role: llm.RoleTool, ToolCallID: cid, Content: out})
+	}
+	missing := `{"status":"created","artifact":{"id":"art_00000000000000000000000000000000","type":"chart","format":"vega-lite","title":"A purged chart","display":"inline","revision":1}}`
+	asst.ToolCalls = append(asst.ToolCalls, llm.ToolCall{ID: "seed_missing", Name: "artifact.create", Args: json.RawMessage(`{}`)})
+	results = append(results, llm.Message{Role: llm.RoleTool, ToolCallID: "seed_missing", Content: missing})
+	hist := append([]llm.Message{{Role: llm.RoleUser, Content: "Show me every kind of artifact."}, asst}, results...)
+	hist = append(hist, llm.Message{Role: llm.RoleAssistant, Content: "That's the gallery."})
+	f.History = hist
+	f.Messages = 2
+	ls.mu.Lock()
+	ls.file, ls.sess.History = f, hist
+	ls.mu.Unlock()
+	return id, a.store.SaveSession(f)
+}
+
+// seedMedia writes a small PNG next to the store and returns its path.
+func seedMedia() string {
+	p := filepath.Join(os.TempDir(), "asg-seed.png")
+	png := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0, 0xfd, 0xd4, 0x9a, 0x73, 0, 0, 0, 22, 'I', 'D', 'A', 'T', 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xf0, 0x9f, 0x81, 0xe1, 0x3f, 0x03, 0x03, 0x03, 0x00, 0x1d, 0xf0, 0x04, 0x7d, 0xa4, 0x91, 0x8c, 0x4d, 0, 0, 0, 0, 'I', 'E', 'N', 'D', 0xae, 0x42, 0x60, 0x82}
+	_ = os.WriteFile(p, png, 0o644)
+	return p
+}
+
+func demoArtifacts(png string) []string {
+	u := "file:///" + filepath.ToSlash(png)
+	if filepath.ToSlash(png)[0] == '/' {
+		u = "file://" + filepath.ToSlash(png)
+	}
+	j := func(v any) string { b, _ := json.Marshal(v); return string(b) }
+	return []string{
+		j(map[string]any{"type": "diagram", "format": "mermaid", "title": "Request flow", "content": "flowchart LR\n  U[User] -->|asks| A{Agent}\n  A -->|tool call| T[(Tools)]\n  A -->|reply| U"}),
+		j(map[string]any{"type": "diagram", "format": "mermaid", "title": "Turn sequence", "content": "sequenceDiagram\n  participant U as User\n  participant A as Agent\n  U->>A: question\n  A-->>U: answer"}),
+		j(map[string]any{"type": "diagram", "format": "mermaid", "title": "Broken diagram", "content": "flowchart LR\n  A --> \n  ((( nope"}),
+		j(map[string]any{"type": "diagram", "format": "svg", "title": "Sanitised SVG", "content": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 60"><image href="https://tracker.example/pixel.png"/><rect width="120" height="60" rx="8" fill="#4c8dff"/><text x="60" y="36" text-anchor="middle" fill="#fff" font-size="16">safe</text></svg>`}),
+		j(map[string]any{"type": "chart", "format": "vega-lite", "title": "Revenue by month", "content": map[string]any{"mark": "bar", "data": map[string]any{"values": []map[string]any{{"month": "Jan", "region": "EU", "rev": 12}, {"month": "Jan", "region": "US", "rev": 18}, {"month": "Feb", "region": "EU", "rev": 15}, {"month": "Feb", "region": "US", "rev": 21}, {"month": "Mar", "region": "EU", "rev": 9}, {"month": "Mar", "region": "US", "rev": 25}}}, "encoding": map[string]any{"x": map[string]any{"field": "month", "type": "ordinal"}, "y": map[string]any{"field": "rev", "type": "quantitative", "title": "Revenue (k)"}, "color": map[string]any{"field": "region", "type": "nominal"}}}}),
+		j(map[string]any{"type": "chart", "format": "vega-lite", "title": "Latency", "content": map[string]any{"mark": map[string]any{"type": "line", "point": true}, "data": map[string]any{"values": []map[string]any{{"t": "2026-12-01", "ms": 120}, {"t": "2026-12-02", "ms": 95}, {"t": "2026-12-03", "ms": 140}, {"t": "2026-12-04", "ms": 80}}}, "encoding": map[string]any{"x": map[string]any{"field": "t", "type": "temporal"}, "y": map[string]any{"field": "ms", "type": "quantitative"}}}}),
+		j(map[string]any{"type": "chart", "format": "vega-lite", "title": "Share", "content": map[string]any{"mark": map[string]any{"type": "arc", "innerRadius": 50}, "data": map[string]any{"values": []map[string]any{{"k": "Docs", "n": 4}, {"k": "Code", "n": 9}, {"k": "Data", "n": 3}}}, "encoding": map[string]any{"theta": map[string]any{"field": "n", "type": "quantitative"}, "color": map[string]any{"field": "k", "type": "nominal"}}}}),
+		j(map[string]any{"type": "table", "format": "json", "title": "Orders", "content": json.RawMessage(`{"columns":["id","customer","total"],"rows":[[1,"Acme",1250.50],[2,"Globex",12345678901234567890],[3,"Initech",0.10],[4,"Umbrella",-42]]}`)}),
+		j(map[string]any{"type": "table", "format": "csv", "title": "Cities", "content": "city,country,population\nLagos,Nigeria,15388000\nCairo,Egypt,10100000\nJohannesburg,South Africa,5635000\n"}),
+		j(map[string]any{"type": "media", "format": "reference", "title": "Tiny image", "content_ref": map[string]any{"uri": u, "media_type": "image/png"}}),
+		j(map[string]any{"type": "data", "format": "yaml", "title": "Config", "content": "server:\n  port: 8080\n  hosts: [a.example, b.example]\nlimits:\n  max: 12345678901234567890\n  ratio: 0.10\nenabled: true\n"}),
+	}
+}

@@ -17,9 +17,9 @@ import (
 // SchemaVersion is the artifact schema version this build writes. The rules
 // for changing it are in docs/artifacts.md ("Schema evolution").
 const (
-	SchemaVersion      = "1.1"
+	SchemaVersion      = "1.2"
 	SchemaMajor        = 1
-	SchemaMinor        = 1
+	SchemaMinor        = 2
 	MaxTitleChars      = 200
 	MaxSummaryChars    = 2000
 	DefaultDisplay     = DisplayInline
@@ -188,6 +188,10 @@ var registry = map[string]map[string]formatSpec{
 	},
 	"media": {
 		"reference": {refOnly: true, media: []string{"image/", "audio/", "video/", "application/pdf"}},
+	},
+	"data": {
+		"json": {encoding: EncodingJSON, media: []string{"application/json"}},
+		"yaml": {encoding: EncodingText, check: checkYAML, media: []string{"application/yaml", "application/x-yaml", "text/yaml", "text/x-yaml", "text/plain"}},
 	},
 }
 

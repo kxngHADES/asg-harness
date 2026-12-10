@@ -168,6 +168,8 @@ to ignore it (a terminal shows everything inline).
 | `code` | `source` | utf-8 | not empty; put the language in `metadata.language` |
 | `code` | `diff` | utf-8 | unified diff with at least one `@@` hunk |
 | `media` | `reference` | ref | **must** use `content_ref` (`image/*`, `audio/*`, `video/*`, `application/pdf`) |
+| `data` | `json` | json | any JSON object or array (1.2) |
+| `data` | `yaml` | utf-8 | a YAML document that converts to JSON: plain keys, at most 200,000 values after alias expansion (1.2) |
 
 The table in code (`registry` in `schema.go`) is the source of truth; the tool
 descriptions are generated from it.
@@ -314,8 +316,9 @@ A tool call that creates the diagram above:
 ## Schema evolution
 
 The version is `MAJOR.MINOR`, starting at `1.0`. The current version is
-**1.1**, which added the optional `user_id`, `workspace_id`,
-`idempotency_key` and `deleted_at` fields. The examples are still 1.0
+**1.2**. 1.1 added the optional `user_id`, `workspace_id`,
+`idempotency_key` and `deleted_at` fields; 1.2 added the `data/json` and
+`data/yaml` formats. The examples are still 1.0
 envelopes and load unchanged.
 
 - **Minor bump (1.0 → 1.1)**: backward-compatible additions only: new optional

@@ -1,6 +1,7 @@
 package artifacts
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -72,6 +73,9 @@ type View struct {
 	// Data is structured content as JSON (json encoding, and parsed forms
 	// such as YAML documents). Nil when it is too large to render.
 	Data json.RawMessage `json:"data,omitempty"`
+	// JSON is structured content converted to JSON text from another
+	// notation (YAML), so renderers can parse it without rounding numbers.
+	JSON string `json:"json,omitempty"`
 	// Frame is an isolated document for a sandboxed frame (HTML artifacts).
 	Frame string `json:"frame,omitempty"`
 	// HTML is safe markup a host filled in (rendered Markdown, highlighted
@@ -198,10 +202,14 @@ func Prepare(a Artifact, getErr error, blob []byte, lim Limits, rl RenderLimits)
 		if len(a.Content) <= rl.MaxTextBytes {
 			v.Data = clone(a.Content)
 		}
-		var x any
-		_ = json.Unmarshal(a.Content, &x)
-		b, _ := json.MarshalIndent(x, "", "  ")
-		v.Text, v.Truncated = cut(string(b), rl.MaxTextBytes)
+		// Indent the bytes as they are: decoding into Go values would round
+		// numbers with more digits than a float64 holds.
+		var b bytes.Buffer
+		if json.Indent(&b, a.Content, "", "  ") != nil {
+			b.Reset()
+			b.Write(a.Content)
+		}
+		v.Text, v.Truncated = cut(b.String(), rl.MaxTextBytes)
 	default:
 		var s string
 		_ = json.Unmarshal(a.Content, &s)
@@ -239,6 +247,10 @@ func structured(v *View) error {
 	d, err := p([]byte(v.Text))
 	if err != nil {
 		return err
+	}
+	if v.Type == "data" {
+		v.JSON = string(d) // parsed by the UI without rounding numbers
+		return nil
 	}
 	v.Data = d
 	return nil

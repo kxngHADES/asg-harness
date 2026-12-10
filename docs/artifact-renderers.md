@@ -185,3 +185,17 @@ in the side panel (`"sidepanel"`):
   and the JSON envelope come from the server.
 - **Errors**: invalid syntax, a diagram over 50,000 characters, or one that
   takes more than 8 s shows the error with the source and Retry.
+
+### Charts, tables and structured data
+
+| Format | Renderer | Notes |
+|---|---|---|
+| `chart/vega-lite` | `chart.vega-lite` (`chartcore.js`) | A built-in, dependency-free Vega-Lite subset: `bar` (vertical, horizontal, stacked by colour, grouped with `xOffset`), `line` (with `point`), `area`, `point`/`circle`/`square` (scatter, `size`), `tick` and `arc` (pie and donut via `innerRadius`). Encodings `x`, `y`, `color`, `theta`, `size` and `tooltip`, with types `quantitative`, `nominal`, `ordinal` and `temporal`, `aggregate` (count, sum, mean, median, min, max), `sort`, `scale.zero` and `title`. Data must be inline (`data.values`, up to 5,000 points); `data.url` is never fetched. Layers, facets, concat, transforms, params and bins are reported as unsupported, and the spec is shown as source. |
+| `table/json`, `table/csv`, `table/markdown` | `table` | Sort by any column (numeric columns sort numerically, empty cells last, `aria-sort`), filter rows, 100 rows per page. CSV and Markdown tables are parsed in Go into text cells. JSON tables are parsed with `ASGJson`, so `12345678901234567890` and `0.10` show exactly as written. |
+| `data/json`, `data/yaml` | `data.tree` | A collapsible tree. Children are drawn when a node opens, 200 at a time. YAML is converted to JSON in Go (`artifacts.YAMLToJSON`: exact numbers, merge keys, bounded alias expansion) and shown the same way. Show source shows the original. |
+
+Charts are SVG that `chartcore.js` builds itself, with every value escaped,
+in theme colours. They redraw when the container is resized or the theme
+changes, show a tooltip on hover, and can be read with the arrow keys once
+focused. The schema version is **1.2**, which added the `data/json` and
+`data/yaml` formats.
