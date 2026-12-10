@@ -96,6 +96,7 @@ func main() {
 		w.Write(data)
 	})
 	mux.Handle("GET /", files)
+	mux.HandleFunc("GET "+artifactFilePrefix, app.artifactFiles)
 	mux.HandleFunc("POST /pick", func(w http.ResponseWriter, r *http.Request) {
 		b := new(bytes.Buffer)
 		b.ReadFrom(r.Body)
