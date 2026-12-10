@@ -1,0 +1,11 @@
+/* Structured artifacts in the chat (artifacts/*.js). Colours come from the
+   theme variables in app.css, so light and dark both work. */
+
+.artifact-slot { margin: 10px 0 16px; }
+.artifact-later { margin: 6px 0 12px; padding: 7px 12px; border: 1px dashed var(--line-2); border-radius: var(--r-sm); font-size: 12.5px; color: var(--text-2); cursor: pointer; }
+.artifact-later span { color: var(--muted); }
+.artifact-later:hover { background: var(--hover); }
+.artifact-fallback { display: flex; flex-direction: column; gap: 2px; padding: 11px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg-2); }
+.artifact-fallback b { font-weight: 600; }
+.artifact-fallback span { font-size: 12.5px; color: var(--muted); }
+.blocked-img { color: var(--muted); font-size: 12.5px; }

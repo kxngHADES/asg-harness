@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kxngHADES/asg-harness/internal/agent"
+	"github.com/kxngHADES/asg-harness/internal/artifacts"
 	"github.com/kxngHADES/asg-harness/internal/llm"
 )
 
@@ -43,7 +44,11 @@ func (e *turnEvents) ToolStart(c llm.ToolCall, summary string) {
 }
 
 func (e *turnEvents) ToolEnd(c llm.ToolCall, result string, isErr bool) {
-	e.send("tool_end", map[string]any{"id": c.ID, "name": c.Name, "result": clipStr(result, 8000), "error": isErr})
+	ev := map[string]any{"id": c.ID, "name": c.Name, "result": clipStr(result, 8000), "error": isErr}
+	if refs := artifacts.RefsFromResult(c.Name, c.ID, result); refs != nil {
+		ev["refs"] = refs
+	}
+	e.send("tool_end", ev)
 	if !isErr {
 		e.capture(c)
 	}

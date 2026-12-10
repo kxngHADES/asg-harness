@@ -67,6 +67,7 @@ var allowedRemoteMethods = map[string]bool{
 	"DeleteSession":        true,
 	"ListProjects":         true,
 	"ListArtifacts":        true,
+	"ArtifactView":         true,
 	"GetModel":             true,
 	"SetModel":             true,
 	"ListModels":           true,

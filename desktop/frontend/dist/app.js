@@ -605,8 +605,9 @@ function onTurn(ev) {
       break;
     case "tool_end": {
       const t = [...items].reverse().find((i) => i.type === "tool" && i.tool.id === ev.id && !i.tool.done);
-      if (t) Object.assign(t.tool, { result: ev.result, error: ev.error, done: true });
-      else items.push({ type: "tool", tool: { id: ev.id, name: ev.name, summary: "", result: ev.result, error: ev.error, done: true } });
+      if (t) Object.assign(t.tool, { result: ev.result, error: ev.error, done: true, refs: ev.refs });
+      else items.push({ type: "tool", tool: { id: ev.id, name: ev.name, summary: "", result: ev.result, error: ev.error, done: true, refs: ev.refs } });
+      if (ev.refs) for (const r of ev.refs) window.ASGArtifactRefs?.forget(sid, r.id); // a new revision: redraw it
       full = true;
       break;
     }
@@ -783,17 +784,19 @@ function renderSessionBody() {
   }
   const arts = S.cur.artifacts || [];
   const shownArts = new Set();
+  const refPlan = window.ASGArtifactRefs ? ASGArtifactRefs.plan(items) : new Map();
   let toolGroup = [];
   const flush = () => {
     if (!toolGroup.length) return;
-    html += `<div class="tools">${toolGroup.map(toolHTML).join("")}</div>`;
-    for (const t of toolGroup) {
-      for (const a of matchArtifacts(t, arts)) if (!shownArts.has(a.id)) { shownArts.add(a.id); html += artCardHTML(a); }
+    html += `<div class="tools">${toolGroup.map((g) => toolHTML(g.tool)).join("")}</div>`;
+    for (const g of toolGroup) {
+      for (const a of matchArtifacts(g.tool, arts)) if (!shownArts.has(a.id)) { shownArts.add(a.id); html += artCardHTML(a); }
+      for (const e of refPlan.get(g.i) || []) html += ASGArtifactRefs.slotHTML(sid, e);
     }
     toolGroup = [];
   };
   items.forEach((it, i) => {
-    if (it.type === "tool") { toolGroup.push(it.tool); return; }
+    if (it.type === "tool") { toolGroup.push({ tool: it.tool, i }); return; }
     flush();
     switch (it.type) {
       case "user":
@@ -824,12 +827,23 @@ function renderSessionBody() {
     html += `<div class="working"><span class="crab-w">${S.boot?.crab_work || ""}</span><span class="${live.review ? "rv" : ""}">${esc(status)}</span><span class="dots"><span></span><span></span><span></span></span><span class="el">${live.started ? fmtElapsed((Date.now() - live.started) / 1000) : ""}</span></div>`;
   }
   tr.innerHTML = html;
+  hydrateArtifacts(tr);
   // composer reflects running state
   const c = $(`.composer[data-composer="${CSS.escape(sid)}"]`);
   if (c) {
     const isStop = !!$(".send.stop", c);
     if (isStop !== !!live.running) rerenderComposer(sid);
   }
+}
+
+// Structured artifacts (artifact.* tools) drawn in their slots; see
+// artifacts/refs.js and artifacts/container.js.
+function hydrateArtifacts(el) {
+  if (!window.ASGArtifactRefs) return;
+  ASGArtifactRefs.hydrate(el, {
+    load: (sid, id) => api().ArtifactView(sid, id),
+    mount: window.ASGArtifactContainer ? (holder, ref, view, sid) => ASGArtifactContainer.mount(holder, ref, view, { sid }) : null,
+  });
 }
 
 function lazyMd(it) {
@@ -1732,6 +1746,8 @@ async function onGlobalClick(e) {
   let el;
 
   // links inside markdown open in the browser
+  if ((el = q(".artifact a[href]"))) { e.preventDefault(); if (window.ASGSafe?.safeLink(el.getAttribute("href"))) api().OpenURL(el.getAttribute("href")); return; }
+  if ((el = q("[data-art-jump]"))) { $(`.artifact-slot[data-art-id="${CSS.escape(el.dataset.artJump)}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
   if ((el = q(".md a, .panel-body a")) && el.getAttribute("href")) { e.preventDefault(); api().OpenURL(el.getAttribute("href")); return; }
   if ((el = q("[data-copy]"))) {
     const code = el.closest(".codeblock")?.querySelector("pre")?.innerText || "";

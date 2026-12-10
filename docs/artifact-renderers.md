@@ -55,3 +55,33 @@ the app's document.**
    not run.
 6. Add tests for hostile input to `frontend/test/` and, for Go-side changes,
    to `internal/artifacts/security_test.go`.
+
+## Artifacts in conversations
+
+An assistant turn refers to artifacts through its artifact tool calls. There is
+no separate reference store: `artifacts.RefsFromResult` reads the tool result
+already saved in the conversation history and returns a `Ref`:
+
+```json
+{ "id": "art_…", "action": "created", "revision": 1, "turn": 3,
+  "tool_call_id": "call_1", "type": "diagram", "format": "mermaid",
+  "title": "Login flow", "display": "inline" }
+```
+
+- `created`, `exists`, `updated` and `unchanged` results produce a ref;
+  `get`, `list`, `export`, `delete` and failed calls don't.
+- Because refs come from the history, they survive saving, loading, exporting
+  and syncing (the phone bridge sends the same transcript items), and older
+  conversations need no migration. They simply have no refs.
+- The desktop puts refs on each tool item (`ToolItem.refs`, and the live
+  `tool_end` event). The transcript draws the artifact right after the tool
+  call, inside the assistant turn that made it, with the model's text around
+  it unchanged. One response can make any number of artifacts.
+- An artifact that is updated later is drawn in full only at its latest
+  reference. Earlier places show "was updated later in this chat", because
+  storage keeps only the current revision.
+- The UI resolves a ref with `App.ArtifactView(session, id)`. A ref that can't
+  be resolved still shows a card: `missing` (purged, or another
+  conversation's), `deleted`, or `error`, using the title saved in the ref.
+- Ordinary Markdown, code blocks, Mermaid fences and the file-based HTML side
+  panel are untouched. They don't go through refs.

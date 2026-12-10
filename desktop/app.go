@@ -19,6 +19,7 @@ import (
 	wruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"github.com/kxngHADES/asg-harness/internal/agent"
+	"github.com/kxngHADES/asg-harness/internal/artifacts"
 	"github.com/kxngHADES/asg-harness/internal/llm"
 	"github.com/kxngHADES/asg-harness/internal/proc"
 	"github.com/kxngHADES/asg-harness/internal/sprite"
@@ -393,6 +394,9 @@ type ToolItem struct {
 	Result  string `json:"result,omitempty"`
 	Error   bool   `json:"error,omitempty"`
 	Done    bool   `json:"done"`
+	// Refs are the artifacts this call created or changed; the UI shows
+	// them after the call, in the assistant turn that made them.
+	Refs []artifacts.Ref `json:"refs,omitempty"`
 }
 
 type SessionView struct {
@@ -486,6 +490,7 @@ func (a *App) items(h []llm.Message) []Item {
 			if t := byID[m.ToolCallID]; t != nil {
 				t.Result, t.Done = clipStr(m.Content, 8000), true
 				t.Error = toolFailed(m.Content)
+				t.Refs = artifacts.RefsFromResult(t.Name, t.ID, m.Content)
 			}
 		}
 	}
