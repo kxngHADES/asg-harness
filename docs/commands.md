@@ -87,14 +87,17 @@
 | `/tool setup <name>` | install a tool's runtime and libraries now |
 | `/runtime [install [go]]` | show or install the managed uv, Python 3.12 and Go |
 | `/skills` | list installed skills |
-| `/skill add <src>` | import a skill (path, URL, `github:owner/repo[/path]`) |
-| `/skill rm <name>`, `/skill show <name>` | remove / show a skill |
+| `/skill add <src> [--force]` | import a skill (folder, `.skill` / `.zip`, URL, `github:owner/repo[/path]`) |
+| `/skill show\|enable\|disable\|update\|rm <name>` | show, switch on/off, re-import or remove a skill |
+| `/skill assign <name> <agent…\|all>` | limit a skill to modes / domains |
+| `/skill reload` | re-read skills and the tools they ship |
 | `/<skill-name> [request]` | run a skill |
 
 Two skills ship with ASG: `/design-first-dev` (design diagrams first, wait for approval,
 build skeleton-first, then tests, docs and a security check) and `/frontend-design`
 (distinctive visual direction for UI work). They can't be removed, but a skill of your
-own with the same name in `~/.asg/skills` replaces the built-in one.
+own with the same name in `~/.asg/skills` replaces the built-in one, and `/skill disable`
+switches one off. See [Skills](skills.md).
 | `/memory` | browse memories |
 | `/memory <note>` | ask ASG to remember something |
 | `/permissions` | review and revoke "always allow" rules |

@@ -12,6 +12,7 @@ examples for each way of working.
 | [Loop harness](loop.md) | Running an objective step by step until it is verified: `/loop` |
 | [Self-review and questions](review-and-questions.md) | The 4+ review passes after every answer, and how ASG stops to ask you things |
 | [Work folder](work-folder.md) | The plan, checklist, walkthrough and activity log ASG writes while it works |
+| [Skills](skills.md) | Installing Agent Skills (`.skill` files from Claude, zips, folders, GitHub), enabling, updating and assigning them, and how the model uses them |
 | [Tools](tools.md) | The tools the model can call, Word/PowerPoint/Excel output, screenshots, and adding your own tools |
 | [Artifacts](artifacts.md) | The versioned artifact schema: types, formats, limits, errors and schema evolution |
 | [Computer use](computer-use.md) | Letting ASG see the screen and use your real mouse and keyboard — safely |

@@ -22,8 +22,9 @@ func Builtins() []*Skill {
 		if err != nil {
 			continue
 		}
-		meta, body := parseFrontMatter(string(data))
-		s := &Skill{Name: meta["name"], Description: meta["description"], Body: strings.TrimSpace(body), Source: "built-in", Builtin: true}
+		s := fromMeta(parseSkill(string(data)))
+		s.Source, s.Builtin, s.Enabled, s.embedDir = "built-in", true, true, d.Name()
+		s.Body = strings.TrimSpace(s.Body)
 		if s.Name == "" {
 			s.Name = d.Name()
 		}

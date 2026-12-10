@@ -544,6 +544,9 @@ func (a *App) Send(id, text string, images []ImageIn, skill string) error {
 		if sk == nil {
 			return fmt.Errorf("no skill %q", skill)
 		}
+		if !sk.Enabled {
+			return fmt.Errorf("skill %q is disabled", skill)
+		}
 		msg.Content = agent.SkillPrompt(sk) + "\n\n---\nUser request: " + text
 	}
 	if strings.TrimSpace(msg.Content) == "" && len(msg.Images) > 0 {

@@ -23,6 +23,7 @@ import (
 	"github.com/kxngHADES/asg-harness/internal/llm"
 	"github.com/kxngHADES/asg-harness/internal/media"
 	"github.com/kxngHADES/asg-harness/internal/runtimes"
+	"github.com/kxngHADES/asg-harness/internal/skills"
 	"github.com/kxngHADES/asg-harness/internal/tools"
 	"github.com/kxngHADES/asg-harness/internal/tui"
 	"github.com/kxngHADES/asg-harness/internal/update"
@@ -38,8 +39,9 @@ Usage:
   asg -p "prompt" [img...]   run one prompt and print the answer ("-" reads stdin)
   asg -loop -yolo -p "goal"  run an objective with the loop harness, unattended
   asg dashboard              web version: run the browser dashboard
-  asg skill add <source>     import skills (path, URL, github:owner/repo[/path])
-  asg skill list|rm <name>
+  asg skill add <source> [--force]  import skills (folder, .skill/.zip, URL, github:owner/repo[/path])
+  asg skill list|show|enable|disable|update|rm <name>
+  asg skill assign <name> <agent...|all>  limit a skill to modes / domains
   asg tool new <name> [--go] create a Python (or Go) tool in ~/.asg/tools
   asg tool add <source>      import tools (folder, github:owner/repo[/path], GitHub URL)
   asg tool setup <name>      install a tool's runtime and libraries now
@@ -161,18 +163,40 @@ func main() {
 }
 
 func skillCmd(app *agent.App, args []string) {
-	if len(args) == 0 || args[0] == "list" {
+	force := false
+	var rest []string
+	for _, a := range args {
+		if a == "--force" || a == "-f" {
+			force = true
+		} else {
+			rest = append(rest, a)
+		}
+	}
+	args = rest
+	if len(args) == 0 || args[0] == "list" || args[0] == "ls" {
 		for _, s := range app.Skills.List() {
-			fmt.Printf("%-24s %s\n", s.Name, s.Description)
+			fmt.Println(agent.SkillLine(s))
 		}
 		return
 	}
-	if len(args) < 2 {
-		fatal(fmt.Errorf("usage: asg skill add <source> | rm <name>"))
+	if args[0] == "reload" {
+		for _, err := range app.ReloadSkills() {
+			fmt.Fprintln(os.Stderr, "asg:", err)
+		}
+		fmt.Printf("%d skills\n", len(app.Skills.List()))
+		return
 	}
+	if args[0] == "update" && len(args) == 1 {
+		args = append(args, "--all")
+	}
+	if len(args) < 2 {
+		fatal(fmt.Errorf("usage: asg skill add <source> [--force] | show|enable|disable|update|rm <name> | assign <name> <agent...|all>"))
+	}
+	ctx := context.Background()
+	name := args[1]
 	switch args[0] {
 	case "add", "import", "install":
-		got, err := app.Skills.Import(context.Background(), args[1])
+		got, err := app.Skills.ImportWith(ctx, name, skills.ImportOptions{Force: force})
 		if err != nil {
 			fatal(err)
 		}
@@ -180,10 +204,46 @@ func skillCmd(app *agent.App, args []string) {
 			fmt.Printf("installed %s → %s\n", s.Name, s.Dir)
 		}
 	case "rm", "remove":
-		if err := app.Skills.Remove(args[1]); err != nil {
+		if err := app.Skills.Remove(name); err != nil {
 			fatal(err)
 		}
-		fmt.Println("removed", args[1])
+		fmt.Println("removed", name)
+	case "enable", "disable":
+		if err := app.Skills.SetEnabled(name, args[0] == "enable"); err != nil {
+			fatal(err)
+		}
+		fmt.Printf("%sd %s\n", args[0], name)
+	case "assign":
+		if err := app.AssignSkill(name, args[2:]); err != nil {
+			fatal(err)
+		}
+		fmt.Println(agent.SkillLine(app.Skills.Get(name)))
+	case "update":
+		names := []string{name}
+		if name == "--all" || name == "all" {
+			names = agent.UpdatableSkills(app.Skills)
+		}
+		failed := false
+		for _, n := range names {
+			got, err := app.Skills.Update(ctx, n)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "asg:", err)
+				failed = true
+				continue
+			}
+			for _, s := range got {
+				fmt.Println(strings.TrimSpace("updated " + s.Name + " " + s.Version))
+			}
+		}
+		if failed {
+			os.Exit(1)
+		}
+	case "show":
+		s := app.Skills.Get(name)
+		if s == nil {
+			fatal(fmt.Errorf("no skill %q", name))
+		}
+		fmt.Println(agent.SkillDetails(s))
 	default:
 		fatal(fmt.Errorf("unknown skill command %q", args[0]))
 	}

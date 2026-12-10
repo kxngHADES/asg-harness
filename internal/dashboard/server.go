@@ -26,6 +26,7 @@ import (
 	"github.com/kxngHADES/asg-harness/internal/audio"
 	"github.com/kxngHADES/asg-harness/internal/config"
 	"github.com/kxngHADES/asg-harness/internal/llm"
+	"github.com/kxngHADES/asg-harness/internal/skills"
 	"github.com/kxngHADES/asg-harness/internal/sprite"
 )
 
@@ -148,9 +149,14 @@ func (s *Server) handler() http.Handler {
 	api("POST /api/stop", s.stop)
 	api("POST /api/clear", s.clear)
 	api("GET /api/history", s.history)
+	api("GET /api/skills", s.listSkills)
 	api("POST /api/skills/import", s.importSkill)
+	api("POST /api/skills/reload", s.reloadSkills)
 	api("POST /api/skills", s.createSkill)
 	api("GET /api/skills/{name}", s.getSkill)
+	api("PATCH /api/skills/{name}", s.patchSkill)
+	api("POST /api/skills/{name}/update", s.updateSkill)
+	api("GET /api/skills/{name}/files/{path...}", s.skillFile)
 	api("DELETE /api/skills/{name}", s.deleteSkill)
 	api("POST /api/tts", s.tts)
 	api("GET /api/voice", s.voice)
@@ -382,6 +388,10 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 			fail(w, 404, fmt.Errorf("no skill %q", req.Skill))
 			return
 		}
+		if !sk.Enabled {
+			fail(w, 400, fmt.Errorf("skill %q is disabled", req.Skill))
+			return
+		}
 		msg.Content = agent.SkillPrompt(sk) + "\n\n---\nUser request: " + req.Text
 	}
 	if strings.TrimSpace(msg.Content) == "" && len(msg.Images) > 0 {
@@ -496,20 +506,127 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"messages": out})
 }
 
+func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, map[string]any{"skills": s.app.Skills.List(), "skills_dir": s.app.Skills.InstallDir(), "agents": agent.SkillScopes()})
+}
+
+// importSkill installs skills from a source (JSON {"source", "force"}) or
+// from an uploaded .skill / .zip archive (multipart field "file", optional
+// field "force").
 func (s *Server) importSkill(w http.ResponseWriter, r *http.Request) {
+	var (
+		got []*skills.Skill
+		err error
+	)
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		r.Body = http.MaxBytesReader(w, r.Body, maxSkillUpload)
+		f, hdr, ferr := r.FormFile("file")
+		if ferr != nil {
+			fail(w, 400, fmt.Errorf("upload a .skill or .zip file in the \"file\" field: %w", ferr))
+			return
+		}
+		defer f.Close()
+		got, err = s.app.Skills.ImportArchive(f, hdr.Filename, skills.ImportOptions{Force: r.FormValue("force") == "true"})
+	} else {
+		var req struct {
+			Source string `json:"source"`
+			Force  bool   `json:"force"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			fail(w, 400, err)
+			return
+		}
+		got, err = s.app.Skills.ImportWith(r.Context(), req.Source, skills.ImportOptions{Force: req.Force})
+	}
+	if err != nil {
+		code := 400
+		if errors.Is(err, skills.ErrConflict) {
+			code = 409
+		}
+		fail(w, code, err)
+		return
+	}
+	s.app.ReloadSkills()
+	writeJSON(w, map[string]any{"imported": got, "skills": s.app.Skills.List()})
+}
+
+// maxSkillUpload bounds an uploaded archive (the importer has its own,
+// lower limit; this one also covers the multipart framing).
+const maxSkillUpload = 64 << 20
+
+func (s *Server) reloadSkills(w http.ResponseWriter, r *http.Request) {
+	var problems []string
+	for _, err := range s.app.ReloadSkills() {
+		problems = append(problems, err.Error())
+	}
+	writeJSON(w, map[string]any{"skills": s.app.Skills.List(), "errors": problems})
+}
+
+// patchSkill changes {"enabled": bool} and/or {"agents": [...]}.
+func (s *Server) patchSkill(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
 	var req struct {
-		Source string `json:"source"`
+		Enabled *bool     `json:"enabled"`
+		Agents  *[]string `json:"agents"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		fail(w, 400, err)
 		return
 	}
-	got, err := s.app.Skills.Import(r.Context(), req.Source)
-	if err != nil {
-		fail(w, 400, err)
+	if s.app.Skills.Get(name) == nil {
+		fail(w, 404, fmt.Errorf("no skill %q", name))
 		return
 	}
-	writeJSON(w, map[string]any{"imported": got, "skills": s.app.Skills.List()})
+	if req.Agents != nil {
+		if err := s.app.AssignSkill(name, *req.Agents); err != nil {
+			fail(w, 400, err)
+			return
+		}
+	}
+	if req.Enabled != nil {
+		if err := s.app.Skills.SetEnabled(name, *req.Enabled); err != nil {
+			fail(w, 400, err)
+			return
+		}
+		s.app.ReloadSkills()
+	}
+	writeJSON(w, map[string]any{"skill": s.app.Skills.Get(name), "skills": s.app.Skills.List()})
+}
+
+func (s *Server) updateSkill(w http.ResponseWriter, r *http.Request) {
+	got, err := s.app.Skills.Update(r.Context(), r.PathValue("name"))
+	if err != nil {
+		code := 400
+		if errors.Is(err, skills.ErrConflict) {
+			code = 409
+		}
+		fail(w, code, err)
+		return
+	}
+	s.app.ReloadSkills()
+	writeJSON(w, map[string]any{"updated": got, "skills": s.app.Skills.List()})
+}
+
+// skillFile returns one of a skill's files as plain text, never as HTML,
+// so a skill's content can't run in the dashboard's origin.
+func (s *Server) skillFile(w http.ResponseWriter, r *http.Request) {
+	sk := s.app.Skills.Get(r.PathValue("name"))
+	if sk == nil {
+		fail(w, 404, errors.New("not found"))
+		return
+	}
+	data, truncated, err := sk.ReadFile(r.PathValue("path"), 1<<20)
+	if err != nil {
+		fail(w, 404, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "sandbox")
+	if truncated {
+		w.Header().Set("X-ASG-Truncated", "true")
+	}
+	w.Write(data)
 }
 
 func (s *Server) createSkill(w http.ResponseWriter, r *http.Request) {
@@ -535,7 +652,8 @@ func (s *Server) getSkill(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, errors.New("not found"))
 		return
 	}
-	writeJSON(w, map[string]any{"name": sk.Name, "description": sk.Description, "dir": sk.Dir, "body": sk.Body, "source": sk.Source})
+	writeJSON(w, map[string]any{"name": sk.Name, "description": sk.Description, "dir": sk.Dir, "body": sk.Body, "source": sk.Source,
+		"skill": sk, "files": sk.Files()})
 }
 
 func (s *Server) deleteSkill(w http.ResponseWriter, r *http.Request) {
@@ -543,6 +661,7 @@ func (s *Server) deleteSkill(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
+	s.app.ReloadSkills()
 	writeJSON(w, map[string]any{"skills": s.app.Skills.List()})
 }
 

@@ -24,6 +24,7 @@ import (
 	"github.com/kxngHADES/asg-harness/internal/dashboard"
 	"github.com/kxngHADES/asg-harness/internal/llm"
 	"github.com/kxngHADES/asg-harness/internal/media"
+	"github.com/kxngHADES/asg-harness/internal/skills"
 	"github.com/kxngHADES/asg-harness/tools/computer"
 )
 
@@ -92,7 +93,7 @@ var commands = []command{
 	{"/voice", "[on|off|auto|…]", "speak replies aloud and choose who speaks (/voice help)"},
 	{"/speak", "", "read the last reply aloud"},
 	{"/skills", "", "list installed skills"},
-	{"/skill", "add <src> | rm <name> | show <name>", "import a skill (path, URL, github:owner/repo[/path]) or remove one"},
+	{"/skill", "add <src> [--force] | show | enable | disable | update | assign | rm <name>", "import a skill (folder, .skill/.zip, URL, github:owner/repo[/path]) or manage one"},
 	{"/tools", "", "list tools the model can call (reloads script tools)"},
 	{"/tool", "new <name> [python|go] | add <src> | setup <name>", "create a Python or Go tool, import tools (folder, github:owner/repo), or install a tool's libraries"},
 	{"/runtime", "[install [go]]", "show or install the managed uv, Python 3.12 and Go that tools run on"},
@@ -263,7 +264,7 @@ func (r *REPL) commandNames() []string {
 	for _, c := range commands {
 		names = append(names, c.name)
 	}
-	for _, s := range r.app.Skills.List() {
+	for _, s := range r.app.Skills.Active() {
 		names = append(names, "/"+s.Name)
 	}
 	sort.Strings(names)
@@ -642,7 +643,15 @@ func (r *REPL) command(line string) (quit bool) {
 		}
 		var out []string
 		for _, s := range list {
-			out = append(out, fmt.Sprintf("  %s %s", magenta(fmt.Sprintf("%-16s", s.Name)), slate(oneLine(s.Description, termWidth()-22))))
+			name := magenta(fmt.Sprintf("%-16s", s.Name))
+			if !s.Enabled {
+				name = slate(fmt.Sprintf("%-16s", s.Name))
+			}
+			line := fmt.Sprintf("  %s %s", name, slate(oneLine(s.Description, termWidth()-22)))
+			if tags := agent.SkillTags(s); len(tags) > 0 {
+				line += "  " + yellow("["+strings.Join(tags, " · ")+"]")
+			}
+			out = append(out, line)
 		}
 		r.println(strings.Join(out, "\n"))
 	case "/skill":
@@ -710,6 +719,10 @@ func (r *REPL) command(line string) (quit bool) {
 	default:
 		name := strings.TrimPrefix(cmd, "/")
 		if sk := r.app.Skills.Get(name); sk != nil {
+			if !sk.Enabled {
+				r.printf("%s", yellow("skill "+sk.Name+" is disabled — /skill enable "+sk.Name))
+				return
+			}
 			req := rest
 			if req == "" {
 				req = "Follow the skill's instructions."
@@ -729,7 +742,7 @@ func (r *REPL) printHelp() {
 	for _, c := range commands {
 		out = append(out, fmt.Sprintf("  %s %-36s %s", lime(fmt.Sprintf("%-13s", c.name)), c.args, slate(c.help)))
 	}
-	if sk := r.app.Skills.List(); len(sk) > 0 {
+	if sk := r.app.Skills.Active(); len(sk) > 0 {
 		out = append(out, "", "  "+badge(colLime, "SKILLS")+" "+slate("/<name> [request]"))
 		for _, s := range sk {
 			out = append(out, fmt.Sprintf("  %s %s", magenta(fmt.Sprintf("/%-20s", s.Name)), slate(oneLine(s.Description, termWidth()-26))))
@@ -917,35 +930,95 @@ func (r *REPL) loopCommand(args []string, rest string) {
 }
 
 func (r *REPL) skillCommand(ctx context.Context, args []string) {
+	force := false
+	var rest []string
+	for _, a := range args {
+		if a == "--force" || a == "-f" {
+			force = true
+		} else {
+			rest = append(rest, a)
+		}
+	}
+	args = rest
+	if len(args) == 1 && (args[0] == "reload" || args[0] == "update") {
+		args = append(args, "--all")
+	}
 	if len(args) < 2 {
-		r.printf("usage: /skill add <path|url|github:owner/repo[/path][@ref]>  ·  /skill rm <name>  ·  /skill show <name>")
+		r.printf("usage: /skill add <path|.skill|url|github:owner/repo[/path][@ref]> [--force]  ·  /skill show|enable|disable|update|rm <name>  ·  /skill assign <name> <agent…|all>  ·  /skill reload")
 		return
 	}
+	name := args[1]
 	switch args[0] {
 	case "add", "import", "install":
-		sp := r.startSpinner("importing " + args[1])
-		got, err := r.app.Skills.Import(ctx, args[1])
+		sp := r.startSpinner("importing " + name)
+		got, err := r.app.Skills.ImportWith(ctx, name, skills.ImportOptions{Force: force})
 		sp.Stop()
 		if err != nil {
 			r.printf("%s", red(err.Error()))
 			return
 		}
+		r.app.ReloadSkills()
 		for _, s := range got {
 			r.printf("%s %s  %s", green("✓"), magenta(s.Name), slate(s.Description))
 		}
 	case "rm", "remove", "delete":
-		if err := r.app.Skills.Remove(args[1]); err != nil {
+		if err := r.app.Skills.Remove(name); err != nil {
 			r.printf("%s", red(err.Error()))
 			return
 		}
-		r.printf("%s", slate("removed "+args[1]))
-	case "show":
-		sk := r.app.Skills.Get(args[1])
-		if sk == nil {
-			r.printf("%s", red(fmt.Sprintf("no skill %q", args[1])))
+		r.app.ReloadSkills()
+		r.printf("%s", slate("removed "+name))
+	case "enable", "disable":
+		if err := r.app.Skills.SetEnabled(name, args[0] == "enable"); err != nil {
+			r.printf("%s", red(err.Error()))
 			return
 		}
-		r.printf("%s — %s\n%s", bold(sk.Name), sk.Description, slate(sk.Dir))
+		r.app.ReloadSkills()
+		r.printf("%s", slate(args[0]+"d "+name))
+	case "assign":
+		if err := r.app.AssignSkill(name, args[2:]); err != nil {
+			r.printf("%s", red(err.Error()))
+			return
+		}
+		agents := "every agent"
+		if sk := r.app.Skills.Get(name); sk != nil && len(sk.Agents) > 0 {
+			agents = strings.Join(sk.Agents, ", ")
+		}
+		r.printf("%s", slate(name+" → "+agents))
+	case "update":
+		names := []string{name}
+		if name == "--all" || name == "all" {
+			names = agent.UpdatableSkills(r.app.Skills)
+		}
+		if len(names) == 0 {
+			r.printf("%s", slate("no skills to update"))
+			return
+		}
+		for _, n := range names {
+			sp := r.startSpinner("updating " + n)
+			got, err := r.app.Skills.Update(ctx, n)
+			sp.Stop()
+			if err != nil {
+				r.printf("%s", red(err.Error()))
+				continue
+			}
+			for _, s := range got {
+				r.printf("%s %s %s", green("✓"), magenta(s.Name), slate(s.Version))
+			}
+		}
+		r.app.ReloadSkills()
+	case "reload":
+		for _, err := range r.app.ReloadSkills() {
+			r.printf("%s", red(err.Error()))
+		}
+		r.printf("%s", slate(fmt.Sprintf("%d skills", len(r.app.Skills.List()))))
+	case "show":
+		sk := r.app.Skills.Get(name)
+		if sk == nil {
+			r.printf("%s", red(fmt.Sprintf("no skill %q", name)))
+			return
+		}
+		r.println(slate(agent.SkillDetails(sk)))
 		r.println(gutterLines(renderMarkdown(sk.Body, termWidth()-4)))
 	default:
 		r.printf("unknown /skill subcommand %q", args[0])

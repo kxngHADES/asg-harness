@@ -328,8 +328,9 @@ dialog pre { white-space: pre-wrap; background: var(--code); border: 2px solid v
       <div class="card">
         <h3 style="margin-top:0">Upload</h3>
         <div class="row">
-          <div class="field"><label>SKILL.md or .md file</label><input type="file" id="skillFile" accept=".md,text/markdown,text/plain"></div>
+          <div class="field"><label>.skill or .zip archive (as downloaded from Claude), or a SKILL.md / .md file</label><input type="file" id="skillFile" accept=".skill,.zip,.md,application/zip,text/markdown,text/plain"></div>
         </div>
+        <p class="muted" style="font-size:12.5px;margin:10px 0 0">Archives are checked before anything is installed; scripts inside a skill never run without your approval.</p>
       </div>
       <details class="card">
         <summary style="cursor:pointer;font-weight:600">Create a skill</summary>
@@ -376,11 +377,15 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 async function api(method, path, body) {
-  const res = await fetch(path, { method, headers: { "Content-Type": "application/json", "X-ASG-Token": TOKEN || "" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const form = body instanceof FormData;
+  const headers = { "X-ASG-Token": TOKEN || "" };
+  if (!form) headers["Content-Type"] = "application/json";
+  const res = await fetch(path, { method, headers, body: body === undefined ? undefined : form ? body : JSON.stringify(body) });
   if (!res.ok) {
     let msg = res.statusText;
     try { const j = await res.json(); msg = j.error || msg; } catch { msg = (await res.text().catch(() => "")) || msg; }
-    throw new Error(msg);
+    const err = new Error(msg); err.status = res.status;
+    throw err;
   }
   const ct = res.headers.get("content-type") || "";
   return ct.includes("json") ? res.json() : res;
@@ -636,20 +641,35 @@ async function refreshVoiceNow() {
 function renderSkills() {
   $("skillsDir").textContent = STATE.skills_dir;
   const skills = STATE.skills || [];
-  $("skillPick").innerHTML = `<option value="">No skill</option>` + skills.map(s => `<option value="${esc(s.name)}">✦ ${esc(s.name)}</option>`).join("");
-  $("skillList").innerHTML = skills.length ? skills.map(s => `<div class="card skill">
-      <div class="info"><div class="name">${esc(s.name)}</div><div class="desc">${esc(s.description || "No description")}</div>
-      ${s.source ? `<div class="src" title="${esc(s.source)}">from ${esc(s.source)}</div>` : ""}</div>
+  $("skillPick").innerHTML = `<option value="">No skill</option>` + skills.filter(s => s.enabled).map(s => `<option value="${esc(s.name)}">✦ ${esc(s.name)}</option>`).join("");
+  $("skillList").innerHTML = skills.length ? skills.map(s => `<div class="card skill"${s.enabled ? "" : ' style="opacity:.6"'}>
+      <div class="info"><div class="name">${esc(s.name)}${s.version ? ` <span class="pill">v${esc(s.version)}</span>` : ""}${s.enabled ? "" : ' <span class="pill warn">off</span>'}</div><div class="desc">${esc(s.description || "No description")}</div>
+      ${s.source ? `<div class="src" title="${esc(s.source)}">from ${esc(s.source)}</div>` : ""}
+      ${s.agents && s.agents.length ? `<div class="src">only for: ${esc(s.agents.join(", "))}</div>` : ""}</div>
       <button class="btn small" data-view-skill="${esc(s.name)}">View</button>
-      <button class="btn small danger" data-del-skill="${esc(s.name)}">Remove</button></div>`).join("")
+      <button class="btn small" data-toggle-skill="${esc(s.name)}" data-on="${s.enabled ? "" : "1"}">${s.enabled ? "Disable" : "Enable"}</button>
+      ${!s.builtin && !s.project && s.source && !s.source.startsWith("upload:") ? `<button class="btn small" data-update-skill="${esc(s.name)}">Update</button>` : ""}
+      ${s.builtin ? "" : `<button class="btn small danger" data-del-skill="${esc(s.name)}">Remove</button>`}</div>`).join("")
     : `<p class="muted">No skills installed yet.</p>`;
 }
 $("skillList").addEventListener("click", async (e) => {
-  const v = e.target.dataset.viewSkill, d = e.target.dataset.delSkill;
+  const v = e.target.dataset.viewSkill, d = e.target.dataset.delSkill, tg = e.target.dataset.toggleSkill, up = e.target.dataset.updateSkill;
   try {
     if (v) {
       const s = await api("GET", "/api/skills/" + encodeURIComponent(v));
-      $("dlgTitle").textContent = s.name; $("dlgSub").textContent = s.dir; $("dlgBody").textContent = s.body; $("dlg").showModal();
+      const files = (s.files || []).filter(f => f !== "SKILL.md");
+      $("dlgTitle").textContent = s.name; $("dlgSub").textContent = s.dir || s.source || "";
+      $("dlgBody").textContent = s.body + (files.length ? "\n\n---\nFiles:\n" + files.map(f => "  " + f).join("\n") : "");
+      $("dlg").showModal();
+    }
+    if (tg) {
+      const r = await api("PATCH", "/api/skills/" + encodeURIComponent(tg), { enabled: !!e.target.dataset.on });
+      STATE.skills = r.skills || []; renderSkills(); toast((e.target.dataset.on ? "Enabled " : "Disabled ") + tg);
+    }
+    if (up) {
+      e.target.disabled = true; e.target.textContent = "Updating…";
+      const r = await api("POST", "/api/skills/" + encodeURIComponent(up) + "/update");
+      STATE.skills = r.skills || []; renderSkills(); toast("Updated " + up);
     }
     if (d) {
       e.target.disabled = true;
@@ -662,14 +682,30 @@ $("importSkill").onclick = async () => {
   const src = $("skillSrc").value.trim(); if (!src) return;
   const b = $("importSkill"); b.disabled = true; b.textContent = "Importing…";
   try {
-    const r = await api("POST", "/api/skills/import", { source: src });
-    STATE.skills = r.skills || []; renderSkills(); $("skillSrc").value = "";
-    toast("Imported " + r.imported.map(s => s.name).join(", "));
+    const r = await importWithConfirm(force => api("POST", "/api/skills/import", { source: src, force }));
+    if (r) { STATE.skills = r.skills || []; renderSkills(); $("skillSrc").value = ""; toast("Imported " + r.imported.map(s => s.name).join(", ")); }
   } catch (err) { toast(err.message, true); }
   b.disabled = false; b.textContent = "Import";
 };
+// importWithConfirm runs an import and, if it clashes with an installed
+// skill (409), asks before retrying with force.
+async function importWithConfirm(run) {
+  try { return await run(false); }
+  catch (err) {
+    if (err.status !== 409 || !confirm(err.message.replace(/; pass --force to replace it$/, "") + ".\n\nReplace it?")) throw err;
+    return run(true);
+  }
+}
 $("skillFile").onchange = async (e) => {
   const f = e.target.files[0]; if (!f) return;
+  if (/\.(skill|zip)$/i.test(f.name)) {
+    try {
+      const r = await importWithConfirm(force => { const fd = new FormData(); fd.append("file", f); if (force) fd.append("force", "true"); return api("POST", "/api/skills/import", fd); });
+      if (r) { STATE.skills = r.skills || []; renderSkills(); toast("Imported " + r.imported.map(s => s.name).join(", ")); }
+    } catch (err) { toast(err.message, true); }
+    e.target.value = "";
+    return;
+  }
   const text = await f.text();
   const m = text.match(/^---\s*\n([\s\S]*?)\n---\s*\n?([\s\S]*)$/);
   let name = f.name.replace(/\.md$/i, ""), desc = "", body = text;
