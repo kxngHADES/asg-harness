@@ -59,6 +59,34 @@ artifact.
 | `native` | the content in its own format: `.mmd`, `.dot`, `.svg`, `.vl.json`, `.json`, `.csv`, `.md`, `.html`, `.txt`, `.diff`, a source file named from `metadata.language` (`.go`, `.py`, …), or the stored media file |
 
 Files go to `<store>/exports/<id>/` (a temp folder for the in-memory store).
+
+Conversions (schema 1.2). Only the ones listed for an artifact's type/format
+are accepted; anything else fails with `unsupported_format` and names the
+formats that are. Conversions marked *lossy* say what is lost, and the
+desktop shows that next to the menu item before you pick it.
+
+| Artifact | Format | Writes | Lossy |
+|---|---|---|---|
+| `table/json` | `csv` | `.csv`; numbers keep their exact digits, null is empty, nested values are JSON text | yes: CSV has no types |
+| `table/csv` | `table-json` | `.table.json` in the `{"columns", "rows"}` form, cells as text | no |
+| `table/markdown` | `csv`, `table-json` | as above | yes: cell formatting is raw text |
+| `data/json` | `yaml` | `.yaml`; exact numbers, strings YAML 1.1 would misread (`yes`, `no`, `007`) are quoted | no |
+| `data/yaml` | `data-json` | `.json`; exact numbers | yes: comments and anchors go |
+| `api/openapi` | `openapi-json` | `.json` | yes: comments go |
+| `code/diff` | `patch`, `txt` | `.patch`, `.txt` (same bytes) | no |
+| `code/log` | `txt` | `.txt` without ANSI escape codes | yes: colours go |
+| `code/source`, `document/markdown` | `txt` | `.txt` | no |
+| `chart/vega-lite` | `data-json`, `data-csv` | the inline `data.values` | yes: not the chart design |
+
+There is no PDF conversion, so PDF is never offered. Conversions read at most
+32 MiB. File names are made safe: anything other than letters, digits,
+`.`, `_` and `-` becomes `-`, at most 80 characters.
+
+In the desktop, renderers add exports of what they drew (SVG and PNG of
+diagrams and charts, and a CSV of a table's rows as filtered and sorted).
+Every export is written to the same export folder, then a save dialog offers
+a copy anywhere.
+
 `native` export of an artifact whose `content_ref` points outside artifact
 storage (an `https:` URL) fails with `unsupported_format`; export it as `json`.
 

@@ -494,11 +494,14 @@ type ExportFile struct {
 	SizeBytes int64  `json:"size_bytes"`
 }
 
-// ExportFormats lists what artifact.export accepts.
+// ExportFormats lists the formats artifact.export accepts for every
+// artifact; ExportTargets adds the conversions a type/format supports.
 var ExportFormats = []string{"json", "native"}
 
 // Export writes an artifact to a file: "json" is the full envelope, "native"
-// the content in its own format (e.g. .mmd, .csv, .diff, or the stored blob).
+// the content in its own format (e.g. .mmd, .csv, .diff, or the stored blob),
+// and any other format one of the conversions ExportTargets lists (csv, yaml,
+// patch, …). Files get safe names and go to the store's export directory.
 func (s *Store) Export(sc Scope, id, format string) (Artifact, ExportFile, error) {
 	a, err := s.Get(sc, id)
 	if err != nil {
@@ -515,7 +518,15 @@ func (s *Store) Export(sc Scope, id, format string) (Artifact, ExportFile, error
 			return Artifact{}, ExportFile{}, err
 		}
 	default:
-		return Artifact{}, ExportFile{}, errf(CodeUnsupportedFormat, "format", "unsupported export format %q; supported: %s", format, strings.Join(ExportFormats, ", "))
+		native, _, _, err := s.native(&a)
+		if err != nil {
+			return Artifact{}, ExportFile{}, err
+		}
+		var ext string
+		if data, ext, mt, err = Convert(a.Type, a.Format, strings.ToLower(format), native); err != nil {
+			return Artifact{}, ExportFile{}, err
+		}
+		name = safeName(a.Title) + ext
 	}
 	p, err := s.backend.WriteExport(a.ID, name, data)
 	if err != nil {

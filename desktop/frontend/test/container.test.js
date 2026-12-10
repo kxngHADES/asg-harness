@@ -38,3 +38,13 @@ test("subtitle names the type, format and revision", () => {
   assert.strictEqual(C.subtitle({}, { type: "table", format: "csv", revision: 1 }), "Table · csv");
   assert.strictEqual(C.subtitle({}, {}), "Artifact");
 });
+
+test("toolbar handlers are wired before mount returns", () => {
+  // Regression: the click and key handlers once sat after `return sec;`
+  // and never ran, so no toolbar button worked.
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../dist/artifacts/container.js"), "utf8");
+  const mount = src.slice(src.indexOf("function mount("), src.indexOf("// One listener closes"));
+  assert.ok(mount.indexOf("wire();") > 0 && mount.indexOf("wire();") < mount.indexOf("return sec"), "wire() must run before the first return");
+  const tail = mount.slice(mount.lastIndexOf("return sec"));
+  for (const m of tail.matchAll(/^    (\S.*addEventListener)/gm)) assert.fail(`listener outside a function after return: ${m[1]}`);
+});

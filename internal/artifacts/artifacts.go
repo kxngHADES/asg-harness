@@ -241,7 +241,7 @@ func (s *Store) Tools(sc Scope, turn func() int) []*tools.Tool {
 
 	export := makeTool("artifact.export", "Write an artifact to a file and return its path: json is the full envelope; native is the content in its own format (.mmd, .svg, .csv, .md, .diff, source file, or the stored media file).",
 		map[string]any{"type": "object", "required": []string{"id", "format"}, "properties": map[string]any{
-			"id": props["id"], "format": enum("Export format", ExportFormats),
+			"id": props["id"], "format": str("json (full envelope), native (the content in its own format), or a conversion the artifact supports: csv or table-json for tables, yaml for data/json, data-json for data/yaml, openapi-json for api/openapi, patch or txt for diffs, txt for logs (no colours), data-json or data-csv for chart data"),
 		}}, func(_ context.Context, b json.RawMessage) (string, error) {
 			var v struct{ ID, Format string }
 			if e := json.Unmarshal(b, &v); e != nil {

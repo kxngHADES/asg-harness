@@ -846,6 +846,32 @@ function hydrateArtifacts(el) {
   });
 }
 
+// exportStructuredArtifact saves an artifact in the chosen export format.
+// Server formats (native, json, csv, yaml, patch, …) are converted in Go;
+// client formats (images of what a renderer drew) come from the renderer's
+// handle and are saved by Go under a safe name. Either way the file lands in
+// the artifact export folder and a save dialog offers a copy elsewhere.
+window.exportStructuredArtifact = async function (sid, view, target, handle) {
+  let res;
+  if (target.client) {
+    if (!handle?.exportData) throw new Error("This view cannot export that format right now.");
+    const out = await handle.exportData(target.format);
+    const blob = out.data instanceof Blob ? out.data : new Blob([out.data], { type: out.mime || "application/octet-stream" });
+    const b64 = await new Promise((ok, bad) => {
+      const r = new FileReader();
+      r.onload = () => ok(String(r.result).split(",")[1] || "");
+      r.onerror = () => bad(new Error("The file could not be prepared."));
+      r.readAsDataURL(blob);
+    });
+    res = await api().ArtifactSaveData(sid, view.id, (view.title || "artifact") + (out.ext || target.ext || ""), b64);
+  } else {
+    res = await api().ArtifactExport(sid, view.id, target.format);
+  }
+  if (res.cancelled) { toast("Export cancelled"); return false; }
+  toast(target.lossy && target.warning ? `Exported ${res.name}. ${target.warning}` : `Exported ${res.name}`);
+  return true;
+};
+
 // artifactCtx is what the container and renderers may ask the app to do.
 function artifactCtx(sid, mode) {
   return {

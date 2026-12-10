@@ -466,7 +466,7 @@
   if (R && typeof document !== "undefined") {
     const base = ["expand", "sidepanel", "copy", "source", "export", "retry"];
     R.register({ id: "code.source", type: "code", formats: ["source"], actions: ["expand", "sidepanel", "copy", "export"], render: renderSource });
-    R.register({ id: "code.diff", type: "code", formats: ["diff"], actions: base, exports: [{ format: "patch", label: "Patch (.patch)", ext: ".patch" }], render(el, v) { const out = renderDiff(el, v); return { ...out, exportData: async (f) => { if (f === "patch") return { data: v.text, mime: "text/x-patch", ext: ".patch" }; throw new Error(`Cannot export ${f}`); } }; } });
+    R.register({ id: "code.diff", type: "code", formats: ["diff"], actions: base, render: renderDiff }); // .patch and .txt come from the server
     R.register({ id: "code.log", type: "code", formats: ["log"], actions: base, render: renderLog });
     R.register({ id: "api.http", type: "api", formats: ["http"], actions: base, render: renderHTTP });
     R.register({ id: "api.openapi", type: "api", formats: ["openapi"], actions: base, render: renderOpenAPI });

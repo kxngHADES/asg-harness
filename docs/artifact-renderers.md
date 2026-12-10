@@ -273,3 +273,24 @@ Routing uses only the artifact's view, so a reopened conversation looks the
 same as the live one. The side panel itself always renders the full view, and
 every inline artifact whose renderer supports it has an **Open in side panel**
 button. The older file-based HTML panel is unchanged.
+
+## Exports
+
+A renderer declares the exports it can make itself in `exports` and returns
+`exportData(format)` from `render`, resolving to `{data, mime, ext}` where
+`data` is a string or a Blob. The container merges those with the server's
+`view.exports` (`ExportTargets` in Go). Server formats win when both name the
+same format, and only formats one side can actually produce are listed.
+
+`window.exportStructuredArtifact` (app.js) carries out the choice:
+
+- server formats call `ArtifactExport(session, id, format)`, which runs
+  `Store.Export` (conversion and safe name in Go);
+- client formats call `ArtifactSaveData(session, id, name, base64)`, which
+  checks the artifact belongs to the conversation, enforces a 50 MiB limit and
+  an extension, and writes the file under a safe name.
+
+Both write into the artifact export folder and then open a save dialog. The
+toast shows the file name, plus the warning for a lossy export. A failure
+shows its error in a toast and is announced to screen readers. Neither method
+is open to paired phones, because they open a native dialog.

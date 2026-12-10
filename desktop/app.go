@@ -59,6 +59,8 @@ type App struct {
 	// (devserve.go): events go to the browser and folder picks come from it.
 	emitHook func(name string, data any)
 	pickHook func(title string) (string, error)
+	// saveHook replaces the save dialog (tests, the dev server).
+	saveHook func(name string) (string, error)
 
 	// Phone access (network.go, pairing.go). Off until the user turns it on.
 	netMu     sync.Mutex

@@ -77,6 +77,7 @@
     const announce = (t) => { live.textContent = ""; setTimeout(() => (live.textContent = t), 30); };
     const st = { renderer: null, handle: null, showingSource: false, collapsed: false, error: null, route: null, showHere: false };
 
+    wire();
     const notOK = view.state !== "ok";
     if (notOK) return showState(), sec;
 
@@ -218,7 +219,7 @@
       const m = document.createElement("div");
       m.className = "art-menu";
       m.setAttribute("role", "menu");
-      m.innerHTML = st.actions.exports.map((e, i) => `<button type="button" role="menuitem" tabindex="-1" data-i="${i}">${esc(e.label)}${e.lossy ? ' <span class="art-lossy">may lose data</span>' : ""}</button>`).join("");
+      m.innerHTML = st.actions.exports.map((e, i) => `<button type="button" role="menuitem" tabindex="-1" data-i="${i}"${e.warning ? ` title="${esc(e.warning)}" aria-description="${esc(e.warning)}"` : ""}>${esc(e.label)}${e.lossy ? ' <span class="art-lossy">may lose data</span>' : ""}</button>`).join("");
       btn.after(m);
       btn.setAttribute("aria-expanded", "true");
       const items = [...m.querySelectorAll("button")];
@@ -250,42 +251,45 @@
       sec.querySelector('[data-art-act="export"]')?.setAttribute("aria-expanded", "false");
     }
 
-    sec.addEventListener("click", async (e) => {
-      const b = e.target.closest("[data-art-act]");
-      if (!b || !sec.contains(b)) return;
-      e.stopPropagation();
-      const act = b.dataset.artAct;
-      if (act === "expand") {
-        st.collapsed = !st.collapsed;
-        sec.classList.toggle("collapsed", st.collapsed);
-        body.hidden = st.collapsed;
-        renderBar(st.actions);
-        bar.querySelector('[data-art-act="expand"]')?.focus();
-      } else if (act === "source") toggleSource();
-      else if (act === "copy") {
-        const text = st.handle?.copyText ? await st.handle.copyText() : view.text;
-        try { await navigator.clipboard.writeText(text || ""); announce("Copied"); ctx.toast?.("Copied"); } catch { announce("Copy failed"); }
-      } else if (act === "export") {
-        if (sec.querySelector(".art-menu")) closeMenus();
-        else exportMenu(b);
-      } else if (act === "sidepanel") ctx.openPanel(ref, view);
-      else if (act === "close") ctx.onClose();
-      else if (act === "retry") {
-        if (view.state !== "ok" && ctx.reload) return ctx.reload(ref);
-        draw();
-      } else if (act.startsWith("zoom-")) st.handle?.zoom?.(act.slice(5));
-    });
-    // Roving focus in the toolbar: arrows move between controls.
-    bar.addEventListener("keydown", (e) => {
-      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
-      const btns = [...bar.querySelectorAll("button")];
-      let i = btns.indexOf(document.activeElement);
-      if (i < 0) return;
-      e.preventDefault();
-      i = e.key === "Home" ? 0 : e.key === "End" ? btns.length - 1 : (i + (e.key === "ArrowRight" ? 1 : -1) + btns.length) % btns.length;
-      btns.forEach((x, j) => (x.tabIndex = j === i ? 0 : -1));
-      btns[i].focus();
-    });
+    // wire attaches the toolbar handlers. It runs before mount returns.
+    function wire() {
+      sec.addEventListener("click", async (e) => {
+        const b = e.target.closest("[data-art-act]");
+        if (!b || !sec.contains(b)) return;
+        e.stopPropagation();
+        const act = b.dataset.artAct;
+        if (act === "expand") {
+          st.collapsed = !st.collapsed;
+          sec.classList.toggle("collapsed", st.collapsed);
+          body.hidden = st.collapsed;
+          renderBar(st.actions);
+          bar.querySelector('[data-art-act="expand"]')?.focus();
+        } else if (act === "source") toggleSource();
+        else if (act === "copy") {
+          const text = st.handle?.copyText ? await st.handle.copyText() : view.text;
+          try { await navigator.clipboard.writeText(text || ""); announce("Copied"); ctx.toast?.("Copied"); } catch { announce("Copy failed"); }
+        } else if (act === "export") {
+          if (sec.querySelector(".art-menu")) closeMenus();
+          else exportMenu(b);
+        } else if (act === "sidepanel") ctx.openPanel(ref, view);
+        else if (act === "close") ctx.onClose();
+        else if (act === "retry") {
+          if (view.state !== "ok" && ctx.reload) return ctx.reload(ref);
+          draw();
+        } else if (act.startsWith("zoom-")) st.handle?.zoom?.(act.slice(5));
+      });
+      // Roving focus in the toolbar: arrows move between controls.
+      bar.addEventListener("keydown", (e) => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+        const btns = [...bar.querySelectorAll("button")];
+        let i = btns.indexOf(document.activeElement);
+        if (i < 0) return;
+        e.preventDefault();
+        i = e.key === "Home" ? 0 : e.key === "End" ? btns.length - 1 : (i + (e.key === "ArrowRight" ? 1 : -1) + btns.length) % btns.length;
+        btns.forEach((x, j) => (x.tabIndex = j === i ? 0 : -1));
+        btns[i].focus();
+      });
+    }
   }
 
   // One listener closes any open export menu when the click lands outside

@@ -133,7 +133,11 @@
     return {
       copyText: () => toCSV(m.columns, m.rows),
       exportData: async (format) => {
-        if (format === "csv") return { data: toCSV(m.columns, m.rows), mime: "text/csv", ext: ".csv" };
+        if (format === "csv-view") {
+          let rows = filterRows(m.rows, st.q);
+          if (st.sort >= 0) rows = sortRows(rows, st.sort, st.dir, m.columns[st.sort].numeric);
+          return { data: toCSV(m.columns, rows), mime: "text/csv", ext: ".csv" };
+        }
         throw new Error(`Cannot export ${format}`);
       },
       destroy: () => clearTimeout(t),
@@ -145,7 +149,7 @@
       id: "table",
       type: "table",
       formats: ["json", "csv", "markdown"],
-      exports: [{ format: "csv", label: "CSV (as shown)", ext: ".csv" }],
+      exports: [{ format: "csv-view", label: "CSV (rows as filtered and sorted)", ext: ".csv" }],
       render,
     });
   }
