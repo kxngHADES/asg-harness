@@ -138,3 +138,29 @@ ASGArtifactRegistry.register({
 
 Only `view.state === "ok"` reaches a renderer. Rejected, missing, deleted and
 error states are handled by the container.
+
+## The artifact container
+
+`ASGArtifactContainer.mount(holder, ref, view, ctx)` (`artifacts/container.js`)
+draws the frame every artifact shares, in the chat (`ctx.mode = "inline"`) and
+in the side panel (`"sidepanel"`):
+
+- **Header**: type icon, title, `type · format · revision`, and a toolbar.
+- **Controls**: Retry, Zoom, Show source / Show preview, Copy, Export (menu),
+  Open in side panel, Collapse / Expand, and Close (in the panel). A control is
+  shown only if the renderer lists it in `actions` and the host can do it.
+  Export is shown only when there is at least one export target.
+- **States** (`data-state`): `loading`, `ready`, `empty`, `error` (the renderer
+  failed: the message, the source and Retry), `rejected` (validation failed:
+  the reason and escaped source), `missing` and `deleted` (a dashed card with
+  the saved title).
+- **Accessibility**: the container is a labelled region. The toolbar uses
+  roving focus (arrow keys, Home, End). The export menu is a `role="menu"` with
+  arrow keys and Escape. Collapse sets `aria-expanded` and `aria-controls`.
+  Results such as "Copied" are announced in a polite live region.
+- **Layout**: a CSS container query hides button labels when the chat column
+  is narrower than 560 px, leaving icons with `aria-label`s. Colours come from
+  the theme variables, so light and dark both work. Inline bodies scroll after
+  560 px; the side panel uses the full height.
+- The file-based artifact panel (HTML pages, PDFs and images captured from
+  `write_file`) is separate and unchanged.

@@ -9,3 +9,42 @@
 .artifact-fallback b { font-weight: 600; }
 .artifact-fallback span { font-size: 12.5px; color: var(--muted); }
 .blocked-img { color: var(--muted); font-size: 12.5px; }
+
+/* ---------- container ---------- */
+.artifact { container-type: inline-size; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--surface); overflow: hidden; position: relative; }
+.artifact:focus-within { border-color: color-mix(in srgb, var(--brand) 35%, var(--line-2)); }
+.art-head { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--line); background: var(--bg-2); min-height: 46px; }
+.artifact.collapsed .art-head { border-bottom: 0; }
+.art-ico { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--k-artifact-bg); color: var(--k-artifact); flex: none; }
+.art-ico .i { width: 16px; height: 16px; }
+.art-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.art-title { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.art-sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.art-actions { display: flex; gap: 2px; flex-wrap: wrap; justify-content: flex-end; position: relative; }
+.art-btn { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 8px; border-radius: 7px; color: var(--muted); font-size: 12px; font-weight: 500; }
+.art-btn:hover { background: var(--hover); color: var(--text); }
+.art-btn:focus-visible, .art-menu button:focus-visible, .art-tbl th button:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.art-btn[aria-pressed="true"] { color: var(--text); background: var(--active); }
+.art-btn .i { width: 14px; height: 14px; }
+@container (max-width: 560px) { .art-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } .art-btn { padding: 0 7px; } }
+.art-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; min-width: 190px; padding: 5px; background: var(--raised); border: 1px solid var(--line-2); border-radius: var(--r-sm); box-shadow: var(--shadow); display: flex; flex-direction: column; }
+.art-menu button { text-align: left; padding: 7px 10px; border-radius: 6px; font-size: 12.5px; color: var(--text); }
+.art-menu button:hover { background: var(--hover); }
+.art-lossy { color: var(--warn); font-size: 11px; margin-left: 4px; }
+.art-body { position: relative; max-height: 560px; overflow: auto; }
+.art-sidepanel { border: 0; border-radius: 0; height: 100%; display: flex; flex-direction: column; background: transparent; }
+.art-sidepanel .art-body { max-height: none; flex: 1; }
+.art-render { min-height: 40px; }
+.art-loading, .art-msg { display: flex; gap: 10px; align-items: flex-start; padding: 16px; color: var(--muted); font-size: 13px; }
+.art-msg b { color: var(--text); font-weight: 600; }
+.art-msg p { margin: 3px 0 0; font-size: 12.5px; white-space: pre-wrap; word-break: break-word; }
+.art-msg.err .i { color: var(--danger); }
+.art-loading .spin-i { animation: art-spin 1s linear infinite; }
+@keyframes art-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .art-loading .spin-i { animation: none; } }
+.art-source { margin: 0; padding: 12px 14px; font: 12.5px/1.55 var(--mono); white-space: pre-wrap; word-break: break-word; background: var(--code-bg); color: var(--text-2); }
+.art-note { margin: 0; padding: 14px; color: var(--muted); font-size: 13px; }
+.artifact[data-state="missing"], .artifact[data-state="deleted"] { background: var(--bg-2); border-style: dashed; }
+.art-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.art-panel-host, .art-panel-inner { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.art-panel-inner > .artifact { flex: 1; min-height: 0; }

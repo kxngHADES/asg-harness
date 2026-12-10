@@ -842,8 +842,46 @@ function hydrateArtifacts(el) {
   if (!window.ASGArtifactRefs) return;
   ASGArtifactRefs.hydrate(el, {
     load: (sid, id) => api().ArtifactView(sid, id),
-    mount: window.ASGArtifactContainer ? (holder, ref, view, sid) => ASGArtifactContainer.mount(holder, ref, view, { sid }) : null,
+    mount: window.ASGArtifactContainer ? (holder, ref, view, sid) => ASGArtifactContainer.mount(holder, ref, view, artifactCtx(sid, "inline")) : null,
   });
+}
+
+// artifactCtx is what the container and renderers may ask the app to do.
+function artifactCtx(sid, mode) {
+  return {
+    sid,
+    mode,
+    toast,
+    openURL: (u) => { if (ASGSafe.safeLink(u)) api().OpenURL(u); },
+    fileURL: (id) => `/asg-artifact/${encodeURIComponent(sid)}/${encodeURIComponent(id)}`,
+    openPanel: (ref) => openStructuredPanel(sid, ref),
+    reload: (ref) => { ASGArtifactRefs.forget(sid, ref.id); renderSessionBody(); },
+    exportArtifact: window.exportStructuredArtifact ? (view, target, handle) => exportStructuredArtifact(sid, view, target, handle) : undefined,
+    onClose: mode === "sidepanel" ? () => { S.panel = null; renderPanel(); renderTitlebar(); } : undefined,
+  };
+}
+
+// The side panel for structured artifacts. The file-based artifact panel
+// (S.panel.type "artifact", used by HTML pages) is separate and unchanged.
+function openStructuredPanel(sid, ref) {
+  if (S.view.name !== "session" || S.view.id !== sid) return;
+  S.panel = { type: "sart", sid, ref };
+  renderPanel();
+  renderTitlebar();
+}
+
+async function mountStructuredPanel(slot) {
+  const p = S.panel;
+  slot.innerHTML = `<aside class="panel art-panel"><div class="art-panel-host"></div></aside>`;
+  const host = $(".art-panel-host", slot);
+  if (p.node) { host.appendChild(p.node); return; }
+  const view = await ASGArtifactRefs.resolve(p.sid, p.ref, (sid, id) => api().ArtifactView(sid, id));
+  if (S.panel !== p) return;
+  const holder = document.createElement("div");
+  holder.className = "art-panel-inner";
+  ASGArtifactContainer.mount(holder, p.ref, view, artifactCtx(p.sid, "sidepanel"));
+  p.node = holder;
+  host.appendChild(holder);
 }
 
 function lazyMd(it) {
@@ -908,6 +946,7 @@ function renderPanel() {
   if (!slot) return;
   if (!S.panel) { slot.innerHTML = ""; return; }
   if (S.panel.type === "artifact") { slot.innerHTML = `<aside class="panel">${artifactViewerHTML(S.panel)}</aside>`; bindViewer(slot); return; }
+  if (S.panel.type === "sart") { mountStructuredPanel(slot); return; }
   // files panel
   const files = S.cur?.work_files || [];
   const arts = S.cur?.artifacts || [];
