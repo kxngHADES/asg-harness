@@ -140,7 +140,7 @@ phases share their parent conversation's scope.
 | `format` | yes | model | Representation of `content`; must be valid for `type`. |
 | `title` | yes | model | At most 200 characters. |
 | `summary` | no | model | At most 2000 characters. |
-| `display` | yes | model / default | Presentation hint: `inline` (default), `sidepanel` or `attachment`. |
+| `display` | yes | model / default | Presentation hint: `inline` (default), `sidepanel`, `attachment` or `interactive` (1.2). Clients treat it as a hint; see [routing](artifact-renderers.md#where-an-artifact-is-shown-routing). |
 | `encoding` | yes | harness | How the payload is carried: `utf-8`, `json` or `ref`. Derived from `format`. |
 | `content` | one of | model | Inline payload: a string (`utf-8`) or a JSON object (`json`). |
 | `content_ref` | one of | model | Reference to stored bytes (`ref`). |

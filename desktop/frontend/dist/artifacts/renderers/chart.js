@@ -16,6 +16,7 @@
     id: "chart.vega-lite",
     type: "chart",
     formats: ["vega-lite"],
+    interactive: true, // hover and keyboard tooltips
     exports: [{ format: "svg", label: "SVG image", ext: ".svg" }, { format: "png", label: "PNG image", ext: ".png" }],
     render(el, view) {
       const spec = view.data;

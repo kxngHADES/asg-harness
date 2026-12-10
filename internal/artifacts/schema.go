@@ -37,6 +37,9 @@ const (
 	DisplayInline     = "inline"
 	DisplaySidepanel  = "sidepanel"
 	DisplayAttachment = "attachment"
+	// DisplayInteractive asks for the renderer's interactive inline view
+	// (schema 1.2). Clients without one show a normal inline preview.
+	DisplayInteractive = "interactive"
 )
 
 // Encodings say how Content is carried in the envelope.
@@ -283,9 +286,9 @@ func Validate(a *Artifact, lim Limits) error {
 		return errf(CodePayloadTooLarge, "summary", "summary is %d characters; the limit is %d", n, MaxSummaryChars)
 	}
 	switch a.Display {
-	case DisplayInline, DisplaySidepanel, DisplayAttachment:
+	case DisplayInline, DisplaySidepanel, DisplayAttachment, DisplayInteractive:
 	default:
-		return errf(CodeInvalidDisplay, "display", "display %q is not one of inline, sidepanel, attachment", a.Display)
+		return errf(CodeInvalidDisplay, "display", "display %q is not one of inline, sidepanel, attachment, interactive", a.Display)
 	}
 	if a.Type == "" {
 		return errf(CodeMissingField, "type", "type is required; supported types: %s", strings.Join(Types(), ", "))

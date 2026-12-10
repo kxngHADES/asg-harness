@@ -104,7 +104,7 @@ func (s *Store) Tools(sc Scope, turn func() int) []*tools.Tool {
 		"format":  str("Representation, valid for the type (see type). Text formats take a string as content; chart/vega-lite and table/json take a JSON object."),
 		"title":   str(fmt.Sprintf("Short title (max %d characters)", MaxTitleChars)),
 		"summary": str("One-sentence description"),
-		"display": enum("Presentation hint only (default inline)", []string{DisplayInline, DisplaySidepanel, DisplayAttachment}),
+		"display": enum("Presentation hint only (default inline): sidepanel for large or workspace-like artifacts, attachment for files to download, interactive for interactive charts", []string{DisplayInline, DisplaySidepanel, DisplayAttachment, DisplayInteractive}),
 		"content": map[string]any{"description": "The payload: a string for text formats (mermaid, dot, svg, csv, markdown, html, text, source, diff) or a JSON object for vega-lite and table/json. Omit when content_ref is given."},
 		"content_ref": map[string]any{"type": "object", "description": "Use instead of content for binary media or large files: a file: URI of a local file (copied into artifact storage), or an https: URL",
 			"properties": map[string]any{

@@ -75,7 +75,7 @@
     const bar = sec.querySelector(".art-actions");
     const live = sec.querySelector(".art-live");
     const announce = (t) => { live.textContent = ""; setTimeout(() => (live.textContent = t), 30); };
-    const st = { renderer: null, handle: null, showingSource: false, collapsed: false, error: null };
+    const st = { renderer: null, handle: null, showingSource: false, collapsed: false, error: null, route: null, showHere: false };
 
     const notOK = view.state !== "ok";
     if (notOK) return showState(), sec;
@@ -110,9 +110,14 @@
         body.innerHTML = `<div class="art-msg">${ico("info", "sm")}<div><b>This artifact is empty</b></div></div>`;
         return renderBar({});
       }
+      // Routing applies to the chat only; the side panel always renders.
+      const route = root.ASGRoute ? root.ASGRoute.decide(view, r, { panel: typeof ctx.openPanel === "function" }) : { mode: "inline", reason: "" };
+      st.route = route;
+      sec.dataset.route = route.mode;
+      if (mode === "inline" && !st.showHere && (route.mode === "sidepanel" || route.mode === "attachment")) return drawCard(route, r);
       const target = document.createElement("div");
       target.className = `art-render art-r-${(r?.id || "source").replace(/[^a-z0-9-]/gi, "-")}`;
-      const res = await registry.renderInto(target, view, { ...ctx, mode, container: sec, theme: document.documentElement.dataset.theme }, r);
+      const res = await registry.renderInto(target, view, { ...ctx, mode, interactive: route.mode === "interactive", container: sec, theme: document.documentElement.dataset.theme }, r);
       st.handle = res.handle;
       body.replaceChildren();
       if (res.error) {
@@ -125,8 +130,52 @@
         body.appendChild(m);
         announce("Artifact could not be rendered; showing its source.");
       } else sec.dataset.state = "ready";
+      if (mode === "inline" && route.reason && route.mode === "inline") {
+        const n = document.createElement("p");
+        n.className = "art-note small art-route-note";
+        n.textContent = route.reason;
+        body.appendChild(n);
+      }
       body.appendChild(target);
       renderBar(actionsFor(res.renderer, view, st.handle, ctx, mode), !!res.error);
+    }
+
+    // drawCard shows a compact card in place of the full view: for
+    // artifacts routed to the side panel, and for attachments.
+    function drawCard(route, r) {
+      sec.dataset.state = "ready";
+      const card = document.createElement("div");
+      card.className = `art-route art-route-${route.mode}`;
+      const m = view.media;
+      const info = [];
+      if (route.mode === "attachment" && m) info.push(m.media_type || "File", m.size_bytes && root.ASGMedia ? root.ASGMedia.size(m.size_bytes) : "");
+      if (view.summary) info.push(view.summary);
+      const p = document.createElement("p");
+      p.textContent = info.filter(Boolean).join(" · ") || (route.mode === "sidepanel" ? "Opens in the side panel." : "A file to export.");
+      card.appendChild(p);
+      if (route.reason) {
+        const why = document.createElement("p");
+        why.className = "art-muted";
+        why.textContent = route.reason;
+        card.appendChild(why);
+      }
+      const row = document.createElement("div");
+      row.className = "art-route-btns";
+      const canPanel = r && r.modes.includes("sidepanel") && typeof ctx.openPanel === "function" && !(m && !m.previewable);
+      const canHere = r && r.id !== "source" && !(m && !m.previewable);
+      if (canPanel) row.insertAdjacentHTML("beforeend", `<button type="button" class="art-btn primary" data-art-route="panel">${ico("panel")}<span>Open in side panel</span></button>`);
+      if (canHere) row.insertAdjacentHTML("beforeend", `<button type="button" class="art-btn" data-art-route="here">${ico("eye")}<span>${route.mode === "attachment" ? "Show preview" : "Show here"}</span></button>`);
+      if (row.children.length) card.appendChild(row);
+      body.replaceChildren(card);
+      row.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-art-route]");
+        if (!b) return;
+        e.stopPropagation();
+        if (b.dataset.artRoute === "panel") ctx.openPanel(ref, view);
+        else { st.showHere = true; draw(); }
+      });
+      const a = r ? actionsFor(r, view, null, ctx, mode) : { exports: [] };
+      renderBar({ ...a, source: false, zoom: false, sidepanel: false, copy: a.copy && route.mode !== "attachment" });
     }
 
     function renderBar(a, retry) {

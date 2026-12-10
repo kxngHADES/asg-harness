@@ -205,3 +205,12 @@ video.art-player { max-height: 420px; background: #000; border-radius: 8px; }
 .art-doc-frame { display: block; width: 100%; height: 420px; border: 0; background: #fff; }
 .art-doc.full .art-doc-frame { height: calc(100vh - 160px); }
 .art-doc-text { white-space: pre-wrap; }
+
+/* ---------- routing (#50) ---------- */
+.art-route { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; font-size: 13px; }
+.art-route p { margin: 0; }
+.art-route-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.art-route-btns .art-btn span { position: static; width: auto; height: auto; clip: auto; }
+.art-route-btns .art-btn { padding: 0 10px; }
+.art-btn.primary { background: var(--accent, #9be15d); color: var(--accent-ink, #0b0d0a); border-color: transparent; }
+.art-route-note { padding-bottom: 6px; }

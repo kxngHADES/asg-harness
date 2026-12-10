@@ -246,3 +246,30 @@ previewing.
 
 Only ids that look like artifact ids are used, and they are looked up in the
 same conversation.
+
+## Where an artifact is shown (routing)
+
+`artifacts/route.js` decides, for every artifact in the chat, one of:
+
+| Mode | What the chat shows |
+|---|---|
+| `inline` | The renderer's view, in place. |
+| `interactive` | The same, with the renderer's interactive features turned on (`ctx.interactive`). Only for renderers that declare `interactive: true` (charts). |
+| `sidepanel` | A compact card with **Open in side panel** and **Show here**. |
+| `attachment` | A file card with the type, size and Export; **Show preview** when a preview is possible. |
+
+The artifact's `display` (`inline`, `sidepanel`, `attachment` or, from
+schema 1.2, `interactive`) is a hint. The rules, in order:
+
+1. A file with no safe preview, or a format with no viewer and no text, is an attachment.
+2. `attachment` is followed.
+3. `sidepanel` is followed if the renderer supports the side panel; otherwise it is inline with a note.
+4. `interactive` is followed if the renderer is interactive; otherwise it is an inline preview with a note.
+5. HTML documents open in the side panel, as HTML pages always have.
+6. Large content opens in the side panel: documents over 200 lines or 20,000 characters, source over 400 lines, diagram source over 6,000 characters, or any text over 60,000 characters.
+7. Otherwise inline. An unknown display value is shown inline with a note.
+
+Routing uses only the artifact's view, so a reopened conversation looks the
+same as the live one. The side panel itself always renders the full view, and
+every inline artifact whose renderer supports it has an **Open in side panel**
+button. The older file-based HTML panel is unchanged.
