@@ -199,3 +199,20 @@ in theme colours. They redraw when the container is resized or the theme
 changes, show a tooltip on hover, and can be read with the arrow keys once
 focused. The schema version is **1.2**, which added the `data/json` and
 `data/yaml` formats.
+
+### Developer artifacts
+
+All of these only display content. Nothing is run: a diff is not applied, a
+command in a log is not executed, and an HTTP exchange is not sent again.
+
+| Format | Renderer | Content |
+|---|---|---|
+| `code/source` | `code.source` | Highlighted in Go (chroma); set `metadata.language`. |
+| `code/diff` | `code.diff` | Unified diff, split into files and hunks, with old/new line numbers, +/− counts and coloured add/remove rows (also marked for screen readers). Files over 5 start collapsed; 400 lines are drawn at a time. Exports `.patch`. |
+| `code/log` | `code.log` | Terminal output. ANSI colours are kept; other escape codes are removed. Search, an error/warning filter, line numbers, 500 lines at a time. |
+| `api/http` | `api.http` | `{"request": {"method", "url", "headers", "body"}, "response": {"status", "status_text", "duration_ms", "headers", "body"}}`. Bodies keep exact numbers. |
+| `api/openapi` | `api.openapi` | OpenAPI 3 or Swagger 2 as YAML or JSON (converted to JSON in Go). Operations are grouped by their first tag, with parameters and responses. |
+| `test/results` | `test.results` | `{"tests": [{"name", "status": passed\|failed\|skipped\|error, "duration_ms", "file", "message", "output"}], "summary": {"duration_ms"}}`. Failures are listed first and opened. |
+| `test/coverage` | `test.coverage` | `{"files": [{"path", "covered", "total"} or {"path", "percent"}], "total": {...}}`. Lowest coverage first. |
+| `git/graph` | `git.graph` | `{"commits": [{"id", "message", "parents", "author", "date", "refs"}]}`, newest first, drawn with branch lanes like `git log --graph`. |
+| `database/schema` | `database.schema` | `{"tables": [{"name", "columns": [{"name", "type", "pk", "fk": "table.column", "nullable"}]}], "relations": [...]}`, drawn as a Mermaid ER diagram plus a list of tables. |

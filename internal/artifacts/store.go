@@ -584,6 +584,9 @@ func (s *Store) native(a *Artifact) (data []byte, name, mediaType string, err er
 		data = []byte(str)
 	}
 	e := ext[0]
+	if a.Type == "api" && a.Format == "openapi" && strings.HasPrefix(strings.TrimSpace(string(data)), "{") {
+		e = ".json"
+	}
 	if a.Type == "code" && a.Format == "source" {
 		var m struct {
 			Language string `json:"language"`

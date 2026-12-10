@@ -82,7 +82,8 @@ func needID(id string) error {
 
 // When-to-use guidance shared by the tool descriptions.
 const createGuidance = "Use an artifact for substantial, self-contained output the user will view, reuse or download: " +
-	"a diagram, chart, table of data, document, a complete file of code or a diff, or a media file. " +
+	"a diagram, chart, table of data, structured data, document, a complete file of code, a diff, terminal output or logs, " +
+	"an HTTP request/response, an OpenAPI document, test results, coverage, git history, a database schema, or a media file. " +
 	"Keep short snippets, single commands and conversational answers in your reply instead. " +
 	"After creating one, refer to it by id and summarise it in a sentence rather than repeating its content."
 

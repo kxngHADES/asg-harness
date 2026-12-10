@@ -250,4 +250,5 @@ func init() {
 	parsers["table/csv"] = parseCSV
 	parsers["table/markdown"] = parseMarkdownTable
 	parsers["data/yaml"] = YAMLToJSON
+	jsonText["data/yaml"] = true
 }

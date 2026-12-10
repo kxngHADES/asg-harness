@@ -170,6 +170,13 @@ to ignore it (a terminal shows everything inline).
 | `media` | `reference` | ref | **must** use `content_ref` (`image/*`, `audio/*`, `video/*`, `application/pdf`) |
 | `data` | `json` | json | any JSON object or array (1.2) |
 | `data` | `yaml` | utf-8 | a YAML document that converts to JSON: plain keys, at most 200,000 values after alias expansion (1.2) |
+| `code` | `log` | utf-8 | terminal output, not empty (1.2) |
+| `api` | `http` | json | `request` (`method`, `url`) and/or `response` (`status` 100–599) (1.2) |
+| `api` | `openapi` | utf-8 | YAML or JSON with `openapi` or `swagger`, and `paths` or `webhooks` (1.2) |
+| `test` | `results` | json | `tests`: each has `name` and a `status` of passed, failed, skipped or error (1.2) |
+| `test` | `coverage` | json | `files`: each has `path` and either `covered`+`total` or `percent` (1.2) |
+| `git` | `graph` | json | `commits` with unique `id`s and optional `parents`, newest first (1.2) |
+| `database` | `schema` | json | `tables`, each with a `name` and named `columns` (1.2) |
 
 The table in code (`registry` in `schema.go`) is the source of truth; the tool
 descriptions are generated from it.
@@ -317,8 +324,8 @@ A tool call that creates the diagram above:
 
 The version is `MAJOR.MINOR`, starting at `1.0`. The current version is
 **1.2**. 1.1 added the optional `user_id`, `workspace_id`,
-`idempotency_key` and `deleted_at` fields; 1.2 added the `data/json` and
-`data/yaml` formats. The examples are still 1.0
+`idempotency_key` and `deleted_at` fields; 1.2 added the `data/json`, `data/yaml`,
+`code/log`, `api/*`, `test/*`, `git/graph` and `database/schema` formats. The examples are still 1.0
 envelopes and load unchanged.
 
 - **Minor bump (1.0 → 1.1)**: backward-compatible additions only: new optional

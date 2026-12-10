@@ -55,6 +55,8 @@
     };
   }
 
+  root.ASGDiagram = { mermaidSVG, show };
+
   const imageExports = [{ format: "svg", label: "SVG image", ext: ".svg" }, { format: "png", label: "PNG image", ext: ".png" }];
   const actions = ["expand", "sidepanel", "copy", "source", "export", "retry", "zoom"];
 

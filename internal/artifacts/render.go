@@ -248,7 +248,7 @@ func structured(v *View) error {
 	if err != nil {
 		return err
 	}
-	if v.Type == "data" {
+	if jsonText[v.Type+"/"+v.Format] {
 		v.JSON = string(d) // parsed by the UI without rounding numbers
 		return nil
 	}
@@ -258,6 +258,10 @@ func structured(v *View) error {
 
 // parsers turn text content into JSON for renderers, keyed by type/format.
 var parsers = map[string]func([]byte) (json.RawMessage, error){}
+
+// jsonText marks parsers whose output goes to View.JSON (text the UI parses
+// without rounding numbers) instead of View.Data.
+var jsonText = map[string]bool{}
 
 func rawText(a Artifact) string {
 	var s string
