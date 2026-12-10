@@ -52,6 +52,7 @@ const shim = `<script>
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:7788", "listen address (keep it on 127.0.0.1)")
+	seed := flag.Bool("seed", false, "create an \"Artifact gallery\" chat with one artifact of every kind")
 	flag.Parse()
 	cfg, err := config.Load()
 	if err != nil {
@@ -84,6 +85,13 @@ func main() {
 		return p, nil
 	}
 	app.startup(nil)
+	if *seed {
+		if id, err := seedDemo(app); err != nil {
+			fmt.Fprintln(os.Stderr, "seed:", err)
+		} else {
+			fmt.Println("seeded chat", id)
+		}
+	}
 
 	dist, _ := fs.Sub(assets, "frontend/dist")
 	files := http.FileServer(http.FS(dist))
@@ -96,6 +104,7 @@ func main() {
 		w.Write(data)
 	})
 	mux.Handle("GET /", files)
+	mux.HandleFunc("GET "+artifactFilePrefix, app.artifactFiles)
 	mux.HandleFunc("POST /pick", func(w http.ResponseWriter, r *http.Request) {
 		b := new(bytes.Buffer)
 		b.ReadFrom(r.Body)

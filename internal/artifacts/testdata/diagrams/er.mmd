@@ -1,0 +1,8 @@
+erDiagram
+  CONVERSATION ||--o{ ARTIFACT : contains
+  ARTIFACT {
+    string id PK
+    string type
+    int revision
+  }
+  ARTIFACT ||--o{ BLOB : references

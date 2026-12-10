@@ -402,6 +402,8 @@ func (s *Session) child() *Session {
 	c.noTools = s.noTools
 	c.Track = s.Track
 	c.Work = s.Work
+	c.artifactScope = s.artifactScope // artifacts made in a phase belong to the run
+	c.turn = s.turn
 	return c
 }
 

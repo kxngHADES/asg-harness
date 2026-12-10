@@ -46,7 +46,7 @@ func main() {
 		// content view; Windows and Linux draw their own controls.
 		Frameless:        runtime.GOOS != "darwin",
 		BackgroundColour: &options.RGBA{R: 21, G: 21, B: 19, A: 255},
-		AssetServer:      &assetserver.Options{Assets: dist},
+		AssetServer:      &assetserver.Options{Assets: dist, Handler: app.assetHandler()},
 		OnStartup:        app.startup,
 		OnShutdown:       app.shutdown,
 		OnBeforeClose:    app.beforeClose,

@@ -1,0 +1,6 @@
+stateDiagram-v2
+  [*] --> Draft
+  Draft --> Published : create
+  Published --> Published : update
+  Published --> Deleted : delete
+  Deleted --> [*] : purge

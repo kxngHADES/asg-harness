@@ -99,6 +99,31 @@ type Config struct {
 	Flavor string `json:"flavor,omitempty"`
 	// Computer configures live computer use (the computer tool).
 	Computer ComputerConfig `json:"computer"`
+	// Artifacts sets the payload limits for artifact tools.
+	Artifacts ArtifactsConfig `json:"artifacts,omitempty"`
+}
+
+// ArtifactsConfig sets where artifacts are stored, their payload limits and
+// how long they are kept (see docs/artifacts.md). Zero keeps the default.
+type ArtifactsConfig struct {
+	// Dir is the artifact store (default ~/.asg/artifacts).
+	Dir string `json:"dir,omitempty"`
+	// MaxResultBytes caps content artifact.get returns to the model before
+	// it is truncated to a preview (default 32768, 32 KiB).
+	MaxResultBytes int `json:"max_result_bytes,omitempty"`
+	// DeletedRetentionDays keeps a deleted artifact's content this long
+	// before purging it (default 30; negative purges at once).
+	DeletedRetentionDays int `json:"deleted_retention_days,omitempty"`
+	// RetentionDays purges artifacts not updated for this many days
+	// (default 0: keep forever).
+	RetentionDays int `json:"retention_days,omitempty"`
+	// MaxContentBytes caps inline content (default 262144, 256 KiB).
+	MaxContentBytes int `json:"max_content_bytes,omitempty"`
+	// MaxMetadataBytes caps the metadata object (default 16384, 16 KiB).
+	MaxMetadataBytes int `json:"max_metadata_bytes,omitempty"`
+	// MaxReferenceBytes caps the size a content_ref may declare
+	// (default 104857600, 100 MiB).
+	MaxReferenceBytes int64 `json:"max_reference_bytes,omitempty"`
 }
 
 // ComputerConfig configures computer use: ASG seeing the screen and moving

@@ -52,7 +52,7 @@ func NewApp(cfg *config.Store) *App {
 		Speaker:   &audio.Speaker{},
 		Perms:     perms.Load(config.Dir()),
 		Memory:    NewMemory(cfg.Get()),
-		Artifacts: artifacts.NewStore(),
+		Artifacts: openArtifacts(cfg),
 	}
 	for _, t := range bundled.Bundled() {
 		a.Tools.Add(t)
@@ -62,6 +62,33 @@ func NewApp(cfg *config.Store) *App {
 	}
 	a.ReloadTools()
 	return a
+}
+
+// openArtifacts opens the on-disk artifact store and applies retention. If
+// it can't be opened, artifacts are kept in memory for this run instead.
+func openArtifacts(cfg *config.Store) *artifacts.Store {
+	if cfg == nil {
+		return artifacts.NewStore()
+	}
+	dir := cfg.Get().Artifacts.Dir
+	if dir == "" {
+		dir = filepath.Join(config.Dir(), "artifacts")
+	}
+	st, err := artifacts.OpenStore(dir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "asg: artifact store %s unavailable, keeping artifacts in memory: %v\n", dir, err)
+		st = artifacts.NewStore()
+	}
+	st.Limits = func() artifacts.Limits {
+		c := cfg.Get().Artifacts
+		return artifacts.Limits{MaxContentBytes: c.MaxContentBytes, MaxMetadataBytes: c.MaxMetadataBytes, MaxReferenceBytes: c.MaxReferenceBytes, MaxResultBytes: c.MaxResultBytes}
+	}
+	st.Retention = func() artifacts.Retention {
+		c := cfg.Get().Artifacts
+		return artifacts.Retention{DeletedDays: c.DeletedRetentionDays, Days: c.RetentionDays}
+	}
+	_, _ = st.Purge()
+	return st
 }
 
 // NewMemory opens the memory notes in the configured folder (or the
@@ -146,14 +173,14 @@ type Events interface {
 }
 
 type Session struct {
-	app            *App
-	mu             sync.Mutex
-	History        []llm.Message
-	allowed        map[string]bool
-	Usage          llm.Usage
-	noTools        bool // set when the model rejects tool definitions
-	conversationID string
-	turn           int
+	app           *App
+	mu            sync.Mutex
+	History       []llm.Message
+	allowed       map[string]bool
+	Usage         llm.Usage
+	noTools       bool // set when the model rejects tool definitions
+	artifactScope artifacts.Scope
+	turn          int
 
 	// Mode decides which tools the model gets and how it is instructed.
 	Mode Mode
@@ -189,7 +216,21 @@ func (a *App) NewSession() *Session {
 	}
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
-	return &Session{app: a, allowed: map[string]bool{}, Track: t, conversationID: "conv_" + hex.EncodeToString(b)}
+	return &Session{app: a, allowed: map[string]bool{}, Track: t,
+		artifactScope: artifacts.Scope{User: artifacts.CurrentUser(), Conversation: "conv_" + hex.EncodeToString(b)}}
+}
+
+// ArtifactScope is the scope this session's artifact tools work in.
+func (s *Session) ArtifactScope() artifacts.Scope { return s.artifactScope }
+
+// SetConversation ties the session to a persisted conversation, so artifacts
+// created before a restart are visible again. turns is how many user turns
+// the restored history already holds; numbering continues after it.
+func (s *Session) SetConversation(id string, turns int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.artifactScope.Conversation = id
+	s.turn = turns
 }
 
 // EnsureWork returns the session's work folder, creating it for request
@@ -310,7 +351,7 @@ func (s *Session) toolset() []*tools.Tool {
 	if len(s.app.Skills.List()) > 0 {
 		all = append(all, s.skillTool())
 	}
-	all = append(all, s.app.Artifacts.Tools(s.conversationID, func() int { return s.turn })...)
+	all = append(all, s.app.Artifacts.Tools(s.artifactScope, func() int { return s.turn })...)
 	return all
 }
 

@@ -605,8 +605,9 @@ function onTurn(ev) {
       break;
     case "tool_end": {
       const t = [...items].reverse().find((i) => i.type === "tool" && i.tool.id === ev.id && !i.tool.done);
-      if (t) Object.assign(t.tool, { result: ev.result, error: ev.error, done: true });
-      else items.push({ type: "tool", tool: { id: ev.id, name: ev.name, summary: "", result: ev.result, error: ev.error, done: true } });
+      if (t) Object.assign(t.tool, { result: ev.result, error: ev.error, done: true, refs: ev.refs });
+      else items.push({ type: "tool", tool: { id: ev.id, name: ev.name, summary: "", result: ev.result, error: ev.error, done: true, refs: ev.refs } });
+      if (ev.refs) for (const r of ev.refs) window.ASGArtifactRefs?.forget(sid, r.id); // a new revision: redraw it
       full = true;
       break;
     }
@@ -783,17 +784,19 @@ function renderSessionBody() {
   }
   const arts = S.cur.artifacts || [];
   const shownArts = new Set();
+  const refPlan = window.ASGArtifactRefs ? ASGArtifactRefs.plan(items) : new Map();
   let toolGroup = [];
   const flush = () => {
     if (!toolGroup.length) return;
-    html += `<div class="tools">${toolGroup.map(toolHTML).join("")}</div>`;
-    for (const t of toolGroup) {
-      for (const a of matchArtifacts(t, arts)) if (!shownArts.has(a.id)) { shownArts.add(a.id); html += artCardHTML(a); }
+    html += `<div class="tools">${toolGroup.map((g) => toolHTML(g.tool)).join("")}</div>`;
+    for (const g of toolGroup) {
+      for (const a of matchArtifacts(g.tool, arts)) if (!shownArts.has(a.id)) { shownArts.add(a.id); html += artCardHTML(a); }
+      for (const e of refPlan.get(g.i) || []) html += ASGArtifactRefs.slotHTML(sid, e);
     }
     toolGroup = [];
   };
   items.forEach((it, i) => {
-    if (it.type === "tool") { toolGroup.push(it.tool); return; }
+    if (it.type === "tool") { toolGroup.push({ tool: it.tool, i }); return; }
     flush();
     switch (it.type) {
       case "user":
@@ -824,12 +827,88 @@ function renderSessionBody() {
     html += `<div class="working"><span class="crab-w">${S.boot?.crab_work || ""}</span><span class="${live.review ? "rv" : ""}">${esc(status)}</span><span class="dots"><span></span><span></span><span></span></span><span class="el">${live.started ? fmtElapsed((Date.now() - live.started) / 1000) : ""}</span></div>`;
   }
   tr.innerHTML = html;
+  hydrateArtifacts(tr);
   // composer reflects running state
   const c = $(`.composer[data-composer="${CSS.escape(sid)}"]`);
   if (c) {
     const isStop = !!$(".send.stop", c);
     if (isStop !== !!live.running) rerenderComposer(sid);
   }
+}
+
+// Structured artifacts (artifact.* tools) drawn in their slots; see
+// artifacts/refs.js and artifacts/container.js.
+function hydrateArtifacts(el) {
+  if (!window.ASGArtifactRefs) return;
+  ASGArtifactRefs.hydrate(el, {
+    load: (sid, id) => api().ArtifactView(sid, id),
+    mount: window.ASGArtifactContainer ? (holder, ref, view, sid) => ASGArtifactContainer.mount(holder, ref, view, artifactCtx(sid, "inline")) : null,
+  });
+}
+
+// exportStructuredArtifact saves an artifact in the chosen export format.
+// Server formats (native, json, csv, yaml, patch, …) are converted in Go;
+// client formats (images of what a renderer drew) come from the renderer's
+// handle and are saved by Go under a safe name. Either way the file lands in
+// the artifact export folder and a save dialog offers a copy elsewhere.
+window.exportStructuredArtifact = async function (sid, view, target, handle) {
+  let res;
+  if (target.client) {
+    if (!handle?.exportData) throw new Error("This view cannot export that format right now.");
+    const out = await handle.exportData(target.format);
+    const blob = out.data instanceof Blob ? out.data : new Blob([out.data], { type: out.mime || "application/octet-stream" });
+    const b64 = await new Promise((ok, bad) => {
+      const r = new FileReader();
+      r.onload = () => ok(String(r.result).split(",")[1] || "");
+      r.onerror = () => bad(new Error("The file could not be prepared."));
+      r.readAsDataURL(blob);
+    });
+    res = await api().ArtifactSaveData(sid, view.id, (view.title || "artifact") + (out.ext || target.ext || ""), b64);
+  } else {
+    res = await api().ArtifactExport(sid, view.id, target.format);
+  }
+  if (res.cancelled) { toast("Export cancelled"); return false; }
+  toast(target.lossy && target.warning ? `Exported ${res.name}. ${target.warning}` : `Exported ${res.name}`);
+  return true;
+};
+
+// artifactCtx is what the container and renderers may ask the app to do.
+function artifactCtx(sid, mode) {
+  return {
+    sid,
+    mode,
+    toast,
+    openURL: (u) => { if (ASGSafe.safeLink(u)) api().OpenURL(u); },
+    fileURL: (id) => `/asg-artifact/${encodeURIComponent(sid)}/${encodeURIComponent(id)}`,
+    view: (id) => api().ArtifactView(sid, id),
+    openPanel: (ref) => openStructuredPanel(sid, ref),
+    reload: (ref) => { ASGArtifactRefs.forget(sid, ref.id); renderSessionBody(); },
+    exportArtifact: window.exportStructuredArtifact ? (view, target, handle) => exportStructuredArtifact(sid, view, target, handle) : undefined,
+    onClose: mode === "sidepanel" ? () => { S.panel = null; renderPanel(); renderTitlebar(); } : undefined,
+  };
+}
+
+// The side panel for structured artifacts. The file-based artifact panel
+// (S.panel.type "artifact", used by HTML pages) is separate and unchanged.
+function openStructuredPanel(sid, ref) {
+  if (S.view.name !== "session" || S.view.id !== sid) return;
+  S.panel = { type: "sart", sid, ref };
+  renderPanel();
+  renderTitlebar();
+}
+
+async function mountStructuredPanel(slot) {
+  const p = S.panel;
+  slot.innerHTML = `<aside class="panel art-panel"><div class="art-panel-host"></div></aside>`;
+  const host = $(".art-panel-host", slot);
+  if (p.node) { host.appendChild(p.node); return; }
+  const view = await ASGArtifactRefs.resolve(p.sid, p.ref, (sid, id) => api().ArtifactView(sid, id));
+  if (S.panel !== p) return;
+  const holder = document.createElement("div");
+  holder.className = "art-panel-inner";
+  ASGArtifactContainer.mount(holder, p.ref, view, artifactCtx(p.sid, "sidepanel"));
+  p.node = holder;
+  host.appendChild(holder);
 }
 
 function lazyMd(it) {
@@ -894,6 +973,7 @@ function renderPanel() {
   if (!slot) return;
   if (!S.panel) { slot.innerHTML = ""; return; }
   if (S.panel.type === "artifact") { slot.innerHTML = `<aside class="panel">${artifactViewerHTML(S.panel)}</aside>`; bindViewer(slot); return; }
+  if (S.panel.type === "sart") { mountStructuredPanel(slot); return; }
   // files panel
   const files = S.cur?.work_files || [];
   const arts = S.cur?.artifacts || [];
@@ -1732,6 +1812,8 @@ async function onGlobalClick(e) {
   let el;
 
   // links inside markdown open in the browser
+  if ((el = q(".artifact a[href]"))) { e.preventDefault(); if (window.ASGSafe?.safeLink(el.getAttribute("href"))) api().OpenURL(el.getAttribute("href")); return; }
+  if ((el = q("[data-art-jump]"))) { $(`.artifact-slot[data-art-id="${CSS.escape(el.dataset.artJump)}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
   if ((el = q(".md a, .panel-body a")) && el.getAttribute("href")) { e.preventDefault(); api().OpenURL(el.getAttribute("href")); return; }
   if ((el = q("[data-copy]"))) {
     const code = el.closest(".codeblock")?.querySelector("pre")?.innerText || "";

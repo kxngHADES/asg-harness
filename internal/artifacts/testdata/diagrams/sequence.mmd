@@ -1,0 +1,8 @@
+sequenceDiagram
+  participant U as User
+  participant A as Agent
+  participant M as Model
+  U->>A: question
+  A->>M: prompt + tools
+  M-->>A: artifact.create
+  A-->>U: answer with diagram

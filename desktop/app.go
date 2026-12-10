@@ -19,6 +19,7 @@ import (
 	wruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"github.com/kxngHADES/asg-harness/internal/agent"
+	"github.com/kxngHADES/asg-harness/internal/artifacts"
 	"github.com/kxngHADES/asg-harness/internal/llm"
 	"github.com/kxngHADES/asg-harness/internal/proc"
 	"github.com/kxngHADES/asg-harness/internal/sprite"
@@ -58,6 +59,8 @@ type App struct {
 	// (devserve.go): events go to the browser and folder picks come from it.
 	emitHook func(name string, data any)
 	pickHook func(title string) (string, error)
+	// saveHook replaces the save dialog (tests, the dev server).
+	saveHook func(name string) (string, error)
 
 	// Phone access (network.go, pairing.go). Off until the user turns it on.
 	netMu     sync.Mutex
@@ -354,6 +357,7 @@ func (a *App) loadLive(id string) (*liveSession, error) {
 	}
 	s := a.core.NewSession()
 	s.History = f.History
+	s.SetConversation(id, userTurns(f.History)) // artifacts survive a restart
 	s.Plan, s.PlanGoal = f.Plan, f.PlanGoal
 	s.Usage = f.Usage
 	if m, ok := agent.ParseMode(f.Mode); ok {
@@ -392,6 +396,9 @@ type ToolItem struct {
 	Result  string `json:"result,omitempty"`
 	Error   bool   `json:"error,omitempty"`
 	Done    bool   `json:"done"`
+	// Refs are the artifacts this call created or changed; the UI shows
+	// them after the call, in the assistant turn that made them.
+	Refs []artifacts.Ref `json:"refs,omitempty"`
 }
 
 type SessionView struct {
@@ -485,6 +492,7 @@ func (a *App) items(h []llm.Message) []Item {
 			if t := byID[m.ToolCallID]; t != nil {
 				t.Result, t.Done = clipStr(m.Content, 8000), true
 				t.Error = toolFailed(m.Content)
+				t.Refs = artifacts.RefsFromResult(t.Name, t.ID, m.Content)
 			}
 		}
 	}
@@ -781,6 +789,10 @@ func (a *App) DeleteSession(id string) error {
 	}
 	a.mu.Unlock()
 	err := a.store.DeleteSession(id)
+	if err == nil {
+		// The conversation is gone, so its artifacts would be orphans.
+		_, _ = a.core.Artifacts.DeleteConversation(id)
+	}
 	a.emit("asg:sessions", nil)
 	return err
 }
@@ -1214,4 +1226,16 @@ func clipStr(s string, n int) string {
 		return s
 	}
 	return s[:n] + "\n… (clipped)"
+}
+
+// userTurns counts the user messages in a history: the turn number a
+// restored session continues from.
+func userTurns(h []llm.Message) int {
+	n := 0
+	for _, m := range h {
+		if m.Role == llm.RoleUser {
+			n++
+		}
+	}
+	return n
 }

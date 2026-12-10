@@ -11,6 +11,15 @@
         ],
         "createdAt": "2026-11-21T18:25:48.062Z",
         "reason": "assistant judgment: user requested neumorphism; raised tiles in pressed wells and terminal mocks inside mode cards are the intended neumorphic pattern"
+      },
+      {
+        "rule": "broken-image",
+        "value": "*",
+        "files": [
+          "desktop/frontend/test/refs.test.js"
+        ],
+        "createdAt": "2026-12-10T07:15:15.804Z",
+        "reason": "Claude: hostile-input fixture string in an escaping unit test, never rendered"
       }
     ]
   }
