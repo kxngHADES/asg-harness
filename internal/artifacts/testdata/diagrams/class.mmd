@@ -1,0 +1,8 @@
+classDiagram
+  class Store {
+    +Create(in Input) Artifact
+    +Get(id string) Artifact
+  }
+  class Backend
+  <<interface>> Backend
+  Store --> Backend : persists via

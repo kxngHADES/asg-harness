@@ -1,0 +1,4 @@
+flowchart LR
+  user[User] -->|asks| agent{Agent}
+  agent -->|tool call| tools[(Tools)]
+  agent -->|reply| user

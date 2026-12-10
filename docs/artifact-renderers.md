@@ -164,3 +164,24 @@ in the side panel (`"sidepanel"`):
   560 px; the side panel uses the full height.
 - The file-based artifact panel (HTML pages, PDFs and images captured from
   `write_file`) is separate and unchanged.
+
+## Built-in renderers
+
+### Diagrams (`renderers/diagram.js`)
+
+| Format | Renderer | Notes |
+|---|---|---|
+| `diagram/mermaid` | `diagram.mermaid` | Flowcharts, sequence, class, ER, state, Gantt, user journey and mind map diagrams (examples in `internal/artifacts/testdata/diagrams/`), plus anything else the bundled Mermaid 11 supports. Rendered with `securityLevel: "strict"`, then shown as an `<img>`. Redrawn when the theme changes. |
+| `diagram/svg` | `diagram.svg` | The sanitised SVG from the Go side, shown as an `<img>`. Says what sanitising removed. |
+| `diagram/dot` | source fallback | No Graphviz renderer is bundled yet. |
+
+- **Zoom and pan** (`artifacts/panzoom.js`): toolbar buttons; Ctrl/⌘ + wheel
+  zooms at the pointer; drag to pan; when the diagram is focused, `+`, `-`,
+  `0` and the arrow keys. A plain wheel still scrolls the chat. Diagrams start
+  scaled to fit the width, never enlarged.
+- **Source**: Show source / Copy.
+- **Export**: SVG and PNG are made in the browser (`exports`). The PNG has the
+  theme's background so it reads well outside the app. The native `.mmd` file
+  and the JSON envelope come from the server.
+- **Errors**: invalid syntax, a diagram over 50,000 characters, or one that
+  takes more than 8 s shows the error with the source and Retry.
