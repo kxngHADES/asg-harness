@@ -10,6 +10,7 @@ import (
 
 	"github.com/kxngHADES/asg-harness/internal/config"
 	"github.com/kxngHADES/asg-harness/internal/llm"
+	"github.com/kxngHADES/asg-harness/internal/skills"
 	"github.com/kxngHADES/asg-harness/internal/tools"
 )
 
@@ -110,18 +111,27 @@ func (a *App) ListModels(provider string) ([]string, error) {
 // ---------- skills ----------
 
 type SkillInfo struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Dir         string `json:"dir"`
-	Source      string `json:"source,omitempty"`
-	Body        string `json:"body,omitempty"`
-	Builtin     bool   `json:"builtin,omitempty"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Dir         string   `json:"dir"`
+	Source      string   `json:"source,omitempty"`
+	Body        string   `json:"body,omitempty"`
+	Builtin     bool     `json:"builtin,omitempty"`
+	Enabled     bool     `json:"enabled"`
+	Version     string   `json:"version,omitempty"`
+	Agents      []string `json:"agents,omitempty"`
+	Files       []string `json:"files,omitempty"`
+}
+
+func skillInfo(s *skills.Skill) SkillInfo {
+	return SkillInfo{Name: s.Name, Description: s.Description, Dir: s.Dir, Source: s.Source, Builtin: s.Builtin,
+		Enabled: s.Enabled, Version: s.Version, Agents: s.Agents}
 }
 
 func (a *App) ListSkills() []SkillInfo {
 	out := []SkillInfo{}
 	for _, s := range a.core.Skills.List() {
-		out = append(out, SkillInfo{Name: s.Name, Description: s.Description, Dir: s.Dir, Source: s.Source, Builtin: s.Builtin})
+		out = append(out, skillInfo(s))
 	}
 	return out
 }
@@ -131,7 +141,32 @@ func (a *App) GetSkill(name string) (SkillInfo, error) {
 	if s == nil {
 		return SkillInfo{}, fmt.Errorf("no skill %q", name)
 	}
-	return SkillInfo{Name: s.Name, Description: s.Description, Dir: s.Dir, Source: s.Source, Body: s.Body, Builtin: s.Builtin}, nil
+	info := skillInfo(s)
+	info.Body, info.Files = s.Body, s.Files()
+	return info, nil
+}
+
+// SetSkillEnabled switches a skill on or off.
+func (a *App) SetSkillEnabled(name string, on bool) error {
+	if err := a.core.Skills.SetEnabled(name, on); err != nil {
+		return err
+	}
+	a.core.ReloadSkills()
+	return nil
+}
+
+// AssignSkill limits a skill to agents (modes / domains); none means all.
+func (a *App) AssignSkill(name string, agents []string) error {
+	return a.core.AssignSkill(name, agents)
+}
+
+// UpdateSkill re-imports a skill from its source.
+func (a *App) UpdateSkill(name string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	_, err := a.core.Skills.Update(ctx, name)
+	a.core.ReloadSkills()
+	return err
 }
 
 func (a *App) CreateSkill(name, description, body string) error {
@@ -143,6 +178,7 @@ func (a *App) ImportSkill(source string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	got, err := a.core.Skills.Import(ctx, strings.TrimSpace(source))
+	a.core.ReloadSkills()
 	var names []string
 	for _, s := range got {
 		names = append(names, s.Name)
@@ -150,7 +186,11 @@ func (a *App) ImportSkill(source string) ([]string, error) {
 	return names, err
 }
 
-func (a *App) DeleteSkill(name string) error { return a.core.Skills.Remove(name) }
+func (a *App) DeleteSkill(name string) error {
+	err := a.core.Skills.Remove(name)
+	a.core.ReloadSkills()
+	return err
+}
 
 // ---------- tools ----------
 

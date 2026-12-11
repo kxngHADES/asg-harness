@@ -7,8 +7,9 @@ asg                          # interactive terminal agent
 asg -p "prompt" [img...]     # one prompt, print the answer ("-" reads stdin)
 asg -loop -yolo -p "goal"    # run an objective with the loop harness, unattended
 asg dashboard [-no-open]     # browser dashboard on 127.0.0.1
-asg skill add <source>       # import skills (path, URL, github:owner/repo[/path])
-asg skill list | rm <name>
+asg skill add <source> [--force]  # import skills (folder, .skill/.zip, URL, github:owner/repo[/path])
+asg skill list | show | enable | disable | update | rm <name>
+asg skill assign <name> <agent…|all>  # limit a skill to modes / domains (see skills.md)
 asg tool new <name> [--go]   # create a Python (or Go) tool in ~/.asg/tools
 asg tool add <source>        # import tools (folder, github:owner/repo[/path], GitHub URL)
 asg tool setup <name>        # install a tool's runtime and libraries now
@@ -104,7 +105,7 @@ terminal, `asg` flags and the dashboard all edit the same file.
 | `~/.asg/loops/` | saved loop runs (`/loop resume`) |
 | `~/.asg/tools/` | your script tools |
 | `~/.asg/runtime/` | managed uv, Python 3.12, Go, per-tool environments and Go builds |
-| `~/.asg/skills/` | installed skills |
+| `~/.asg/skills/` | installed skills; `.registry.json` there records sources, versions, on/off and agents |
 | `<project>/ASG.md` | project instructions (`/init`) |
 | `<project>/.asg/tools/` | the project's script tools |
 | `<project>/.asg/work/` | [work folders](work-folder.md) |

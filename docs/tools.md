@@ -206,7 +206,8 @@ dependencies from a `pyproject.toml` or `requirements.txt` next to the script
 (or one folder up), from PEP 723 inline metadata, or — for a plain script —
 from its imports. When a skill is used, ASG tells the model to run its scripts
 with `run_script` rather than through the shell. A skill can also ship
-full tools in a `tools/` folder.
+full tools in a `tools/` folder. They load only while the skill is enabled, and they
+always ask before running, whatever their `needs_approval` says. See [Skills](skills.md).
 
 ### The runtime
 

@@ -135,9 +135,11 @@ See [docs/computer-use.md](docs/computer-use.md).
 **Images and voice.** Paste or drag in screenshots. Replies can be read aloud by the model itself, an
 Ollama speech model, OpenAI TTS, or your OS voice.
 
-**Memory and skills.** Notes it should keep go to `~/.asg/memory/` as plain Markdown. `SKILL.md` skills
-install from GitHub, a URL or a folder with `asg skill add`. Two come built in:
-`/design-first-dev` and `/frontend-design`.
+**Memory and skills.** Notes it should keep go to `~/.asg/memory/` as plain Markdown. Skills in the open Agent Skills
+format install with `asg skill add`: `.skill` files downloaded from Claude, `.zip` archives, folders,
+URLs or GitHub. Archives are checked before anything is installed, and nothing in a skill runs without
+your approval. Skills can be switched off, updated and limited to some modes or domains
+([docs](docs/skills.md)). Two come built in: `/design-first-dev` and `/frontend-design`.
 
 **Tools.** Shell, files, glob, grep, web fetch, Word/PowerPoint/Excel output, browser screenshots,
 and your own tools in Python or Go (`asg tool new <name> [--go]`, or `asg tool add github:owner/repo`), run on a uv + Python 3.12 / Go runtime ASG installs and manages itself.
@@ -161,7 +163,7 @@ full `activity.md` log in `.asg/work/`, so you can see exactly what it did.
 | `/memory`, `/permissions` | browse notes, revoke "always allow" rules |
 | `/image <path>`, `/paste` | attach an image |
 | `/voice …`, `/speak` | voice output |
-| `/skills`, `/skill add\|rm\|show`, `/<skill> <request>` | skills |
+| `/skills`, `/skill add\|show\|enable\|disable\|update\|assign\|rm`, `/<skill> <request>` | skills |
 | `/tools`, `/tool new\|add\|setup`, `/runtime` | list, create, import or set up Python / Go tools |
 | `/review`, `/work`, `/yolo`, `/dashboard`, `/clear`, `/usage`, `/config`, `/exit` | |
 

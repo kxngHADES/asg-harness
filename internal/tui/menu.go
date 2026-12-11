@@ -43,7 +43,7 @@ func (r *REPL) slashItems() []menuItem {
 	for _, c := range commands {
 		items = append(items, menuItem{Label: c.name, Detail: c.help, Value: c.name})
 	}
-	for _, s := range r.app.Skills.List() {
+	for _, s := range r.app.Skills.Active() {
 		items = append(items, menuItem{Label: "/" + s.Name, Detail: s.Description, Hint: "skill", Value: "/" + s.Name})
 	}
 	return items

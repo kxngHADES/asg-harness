@@ -32,7 +32,7 @@ File edits show a red/green preview of what changes before you answer.
 
 | Asks | Doesn't ask |
 |---|---|
-| `bash`, `write_file`, `edit_file`, `web_fetch`, `office_document`, `screenshot`, script tools (unless `needs_approval: false`) | reading, listing and searching files, `ask_user`, memories, skills, and writes inside the [work folder](work-folder.md) |
+| `bash`, `write_file`, `edit_file`, `web_fetch`, `office_document`, `screenshot`, script tools (unless `needs_approval: false`; tools that skills ship always ask) | reading, listing and searching files, `ask_user`, memories, skills, and writes inside the [work folder](work-folder.md) |
 
 ### "Always" rules
 
