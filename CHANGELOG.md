@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.0](https://github.com/kxngHADES/asg-harness/compare/v0.13.0...v0.14.0) (2026-12-11)
+
+
+### Features
+
+* **skills:** support Anthropic Agent Skills (.skill/.zip import, registry, scoping) ([#64](https://github.com/kxngHADES/asg-harness/issues/64)) ([f6c4b1e](https://github.com/kxngHADES/asg-harness/commit/f6c4b1e58c7c0412431a7475583f71e706d69acd))
+
 ## [0.13.0](https://github.com/kxngHADES/asg-harness/compare/v0.12.0...v0.13.0) (2026-12-10)
 
 
